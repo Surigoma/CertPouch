@@ -50,6 +50,7 @@ type workflowDocument struct {
 		RefreshInterval   string `yaml:"refresh_interval"`
 		RevocationFile    string `yaml:"revocation_file"`
 		RevocationRefresh string `yaml:"revocation_refresh"`
+		CAEndpoint        bool   `yaml:"ca_endpoint"`
 		TLS               struct {
 			CertificateFile string `yaml:"certificate_file"`
 			PrivateKeyFile  string `yaml:"private_key_file"`
@@ -155,6 +156,7 @@ func decodeServer(body []byte) (serverDocument, error) {
 	}
 	doc.Server.RevocationFile = distribution.RevocationFile
 	doc.Server.RevocationRefresh = distribution.RevocationRefresh
+	doc.Server.CAEndpoint = distribution.CAEndpoint
 	doc.Clients = distribution.Clients
 	doc.Admin = input.Admin
 	return doc, nil

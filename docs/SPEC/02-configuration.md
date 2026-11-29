@@ -103,6 +103,7 @@ serialは通常、設定に書かない。
 | `tls.client_ca` | 任意。設定するとmTLSを要求する。各有効クライアントに `client_certificate_sha256` が必要。[mTLSの設定](../mtls.md) |
 | `refresh_interval` | 公開ストアと台帳を読み直す間隔。1秒以上、既定5秒 |
 | `revocation_file`、`revocation_refresh` | 任意。失効させるクライアントIDとmTLS証明書のフィンガープリントを記録したYAMLと、その読み直し間隔（1秒以上、既定5秒） |
+| `ca_endpoint` | 任意。省略時false。trueで `certificates.trust_ca_file` の公開証明書を `/api/v1/ca` から返す。[CA取得](03-distribution-api.md#ca取得と初期設定) |
 | `clients[].id` | 空・重複を禁止 |
 | `clients[].auth` | クライアント単位の上書き。省略時は `distribution.auth` を使う |
 | `clients[].enabled` | 省略時false。無効なクライアントの要求を拒否 |
@@ -218,6 +219,7 @@ certificates:
 - `server.url` はHTTPSのoriginのみとする。userinfo、query、fragment、追加パスは禁止する。
 - 通信TLS用のCA（`server.ca_file`）と、配布証明書の検証用CA（`validation`）は別の信頼設定として扱う。
 - 直接発行者が共通なら `validation.issuer_certificate` に一度だけ書く。証明書ごとの `issuer_certificate` があればそちらを優先する。
+- 発行者を固定しない場合は、`validation.issuer_certificate` の代わりに `validation.issuer_from_chain: true` を明示する。配布された `chain.pem` の先頭を直接発行者とする。チェーンが空の場合は、信頼CAが直接署名したリーフだけを受け入れる。どちらの場合も信頼CAまでの検証は省略しない。両方の指定と、どちらもない指定は拒否する。証明書ごとの `issuer_certificate` は引き続き優先する。
 - SANの期待値はローカル設定で保持し、サーバー応答だけを根拠に置き換えない。
 - mTLSを使う場合は `client.tls_certificate` と `client.tls_private_key` を両方指定する。
 

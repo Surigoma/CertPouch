@@ -22,8 +22,12 @@ type Bundle struct {
 type Policy struct {
 	Roots  *x509.CertPool
 	Issuer *x509.Certificate
-	DNS    []string
-	IPs    []netip.Addr
+	// IssuerFromChain accepts the direct issuer supplied in the bundle's
+	// chain, or a root that signed the leaf directly, instead of a fixed
+	// Issuer. The leaf must still verify to Roots through exactly that chain.
+	IssuerFromChain bool
+	DNS             []string
+	IPs             []netip.Addr
 }
 
 type Validated struct {
@@ -47,7 +51,7 @@ func describe(leaf *x509.Certificate) Validated {
 
 // Validate checks the bundle against independently configured trust and names.
 func Validate(bundle Bundle, policy Policy, now time.Time) (Validated, error) {
-	if policy.Roots == nil || policy.Issuer == nil || now.IsZero() ||
+	if policy.Roots == nil || (policy.Issuer == nil) != policy.IssuerFromChain || now.IsZero() ||
 		len(policy.DNS)+len(policy.IPs) == 0 {
 		return Validated{}, fmt.Errorf("incomplete certificate validation policy")
 	}
@@ -76,7 +80,7 @@ func Validate(bundle Bundle, policy Policy, now time.Time) (Validated, error) {
 	if !matchesNames(leaf, policy) {
 		return Validated{}, fmt.Errorf("certificate SANs do not match policy")
 	}
-	if !issuedBy(leaf, policy.Issuer) {
+	if policy.Issuer != nil && !issuedBy(leaf, policy.Issuer) {
 		return Validated{}, fmt.Errorf("certificate does not match expected issuer")
 	}
 
@@ -84,7 +88,7 @@ func Validate(bundle Bundle, policy Policy, now time.Time) (Validated, error) {
 	if err != nil {
 		return Validated{}, fmt.Errorf("invalid intermediate certificate PEM")
 	}
-	if len(chain) > 0 && !chain[0].Equal(policy.Issuer) {
+	if policy.Issuer != nil && len(chain) > 0 && !chain[0].Equal(policy.Issuer) {
 		return Validated{}, fmt.Errorf("chain does not begin with the expected issuer")
 	}
 	intermediates := x509.NewCertPool()
@@ -104,7 +108,7 @@ func Validate(bundle Bundle, policy Policy, now time.Time) (Validated, error) {
 		return Validated{}, fmt.Errorf("certificate chain is not trusted or valid")
 	}
 	for _, path := range paths {
-		if len(path) != len(chain)+2 || !path[1].Equal(policy.Issuer) {
+		if len(path) != len(chain)+2 || (policy.Issuer != nil && !path[1].Equal(policy.Issuer)) {
 			continue
 		}
 		matches := true

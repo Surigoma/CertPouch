@@ -167,6 +167,15 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("valid bundle: fingerprint = %q, err = %v", got.Fingerprint, err)
 	}
 
+	fromChain := Policy{Roots: roots, IssuerFromChain: true, DNS: policy.DNS}
+	if _, err := Validate(bundle, fromChain, now); err != nil {
+		t.Fatalf("chain issuer: %v", err)
+	}
+	directLeaf := issue(leafTemplate, root, leafKey, rootKey)
+	if _, err := Validate(Bundle{certPEM(directLeaf), nil, keyPEM(leafKey)}, fromChain, now); err != nil {
+		t.Fatalf("root-signed leaf with chain issuer: %v", err)
+	}
+
 	noEKU := *leafTemplate
 	noEKU.ExtKeyUsage = nil
 	withoutEKU := certPEM(issue(&noEKU, issuer, leafKey, issuerKey))
@@ -183,6 +192,15 @@ func TestValidate(t *testing.T) {
 		{"missing EKU", func(b *Bundle, _ *Policy) { b.CertificatePEM = withoutEKU }, now},
 		{"extra PEM data", func(b *Bundle, _ *Policy) { b.CertificatePEM = append([]byte("garbage\n"), b.CertificatePEM...) }, now},
 		{"expired", func(*Bundle, *Policy) {}, leaf.NotAfter},
+		{"issuer and chain issuer together", func(_ *Bundle, p *Policy) { p.IssuerFromChain = true }, now},
+		{"chain issuer missing intermediate", func(b *Bundle, p *Policy) { p.Issuer, p.IssuerFromChain = nil, true; b.ChainPEM = nil }, now},
+		{"chain issuer untrusted root", func(_ *Bundle, p *Policy) {
+			p.Issuer, p.IssuerFromChain, p.Roots = nil, true, x509.NewCertPool()
+		}, now},
+		{"chain issuer with root in chain", func(b *Bundle, p *Policy) {
+			p.Issuer, p.IssuerFromChain = nil, true
+			b.ChainPEM = append(certPEM(issuer), certPEM(root)...)
+		}, now},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, p := bundle, policy

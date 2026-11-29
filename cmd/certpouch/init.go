@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -13,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Surigoma/CertPouch/internal/client"
 	"github.com/Surigoma/CertPouch/internal/config"
@@ -32,19 +35,57 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	id := flags.String("id", "", "client ID used on both hosts")
 	name := flags.String("name", "", "certificate name used on both hosts and in the DNS inventory")
 	san := flags.String("dns-san", "", "expected certificate DNS SAN (defaults to --name)")
-	trust := flags.String("trust-ca", "", "absolute path to the CA bundle for the distributed certificate")
-	issuer := flags.String("issuer", "", "absolute path to the issuing CA certificate")
+	trust := flags.String("trust-ca", "", "absolute path to the CA bundle for the distributed certificate (client: or use --ca-sha256)")
+	issuer := flags.String("issuer", "", "absolute path to the issuing CA certificate (client: omit to take it from the distributed chain)")
 	var generate func(string) (string, error)
 	var required []*string
+	var pins repeatedFlag
+	// Clients may fetch the CA by pin and take the issuer from the chain.
+	needsTrust, needsIssuer := true, true
 	if role == "client" {
 		origin := flags.String("url", "", "HTTPS origin of the distribution server")
-		serverCA := flags.String("server-ca", "", "absolute path to the distribution server's TLS CA bundle")
+		serverCA := flags.String("server-ca", "", "absolute path to the distribution server's TLS CA bundle (defaults to the fetched CA with --ca-sha256)")
 		unit := flags.String("unit", "", "systemd unit that uses the distributed certificate")
 		action := flags.String("action", "restart", "systemd operation: restart or reload")
-		required = []*string{origin, serverCA, unit}
+		flags.Var(&pins, "ca-sha256", "SHA-256 of a CA certificate to fetch from the server instead of --trust-ca; repeat for multiple CAs")
+		required = []*string{origin, unit}
 		generate = func(dir string) (string, error) {
-			return initClient(dir, *id, *name, *san, *trust, *issuer, *origin, *serverCA, *unit, *action)
+			if *serverCA != "" && !filepath.IsAbs(*serverCA) {
+				return "", fmt.Errorf("--server-ca must be an absolute path")
+			}
+			if len(pins) != 0 && *trust != "" {
+				return "", fmt.Errorf("--ca-sha256 and --trust-ca are mutually exclusive")
+			}
+			if len(pins) == 0 && *serverCA == "" {
+				return "", fmt.Errorf("--server-ca is required without --ca-sha256")
+			}
+			var fetched []byte
+			if len(pins) != 0 {
+				var roots *x509.CertPool
+				if *serverCA != "" {
+					body, err := os.ReadFile(*serverCA)
+					if err != nil {
+						return "", fmt.Errorf("read --server-ca: %w", err)
+					}
+					roots = x509.NewCertPool()
+					if !roots.AppendCertsFromPEM(body) {
+						return "", fmt.Errorf("--server-ca contains no certificates")
+					}
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+				defer cancel()
+				var err error
+				fetched, err = client.FetchTrustAnchors(ctx, *origin, pins, roots)
+				if err != nil {
+					return "", err
+				}
+			}
+			return initClient(dir, clientInit{
+				ID: *id, Name: *name, SAN: *san, Trust: *trust, TrustPEM: fetched, Issuer: *issuer,
+				Origin: *origin, ServerCA: *serverCA, Unit: *unit, Action: *action,
+			})
 		}
+		needsTrust, needsIssuer = false, false
 	} else {
 		listen := flags.String("listen", "127.0.0.1:8443", "HTTPS listen address")
 		cert := flags.String("tls-cert", "", "absolute path to the distribution server's TLS certificate")
@@ -65,9 +106,16 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	if code, ok := parseFlags(flags, args[1:], stdout, stderr); !ok {
 		return code
 	}
+	validPath := func(path string, needed bool) bool {
+		return filepath.IsAbs(path) || (!needed && path == "")
+	}
 	if flags.NArg() != 0 || !filepath.IsAbs(*out) || !storage.ValidPublicationName(*id) || !storage.ValidPublicationName(*name) ||
-		!filepath.IsAbs(*trust) || !filepath.IsAbs(*issuer) {
+		!validPath(*trust, needsTrust) || !validPath(*issuer, needsIssuer) {
 		flags.Usage()
+		return 2
+	}
+	if role == "client" && len(pins) == 0 && *trust == "" {
+		fmt.Fprintln(stderr, "specify --trust-ca or --ca-sha256")
 		return 2
 	}
 	for _, value := range required {
@@ -90,10 +138,29 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func initClient(dir, id, name, san, trust, issuer, origin, serverCA, unit, action string) (string, error) {
+// clientInit holds configure client inputs. TrustPEM, when set, is the
+// pinned CA fetched from the server and is written next to client.yaml.
+type clientInit struct {
+	ID, Name, SAN, Trust, Issuer, Origin, ServerCA, Unit, Action string
+	TrustPEM                                                     []byte
+}
+
+func initClient(dir string, in clientInit) (string, error) {
 	destination := filepath.Join(dir, "deployment")
-	if _, _, err := deployment.Configure(destination, "", "", "", "", unit, action); err != nil {
+	if _, _, err := deployment.Configure(destination, "", "", "", "", in.Unit, in.Action); err != nil {
 		return "", err
+	}
+	files := map[string]string{}
+	if in.TrustPEM != nil {
+		in.Trust = filepath.Join(dir, "trust-ca.pem")
+		files["trust-ca.pem"] = string(in.TrustPEM)
+		if in.ServerCA == "" {
+			in.ServerCA = in.Trust
+		}
+	}
+	issuer := "issuer_from_chain: true"
+	if in.Issuer != "" {
+		issuer = fmt.Sprintf("issuer_certificate: %q", in.Issuer)
 	}
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
@@ -109,18 +176,18 @@ client:
   token_file: %q
 validation:
   trust_ca_file: %q
+  %s
 certificates:
   - name: %q
     destination: %q
     expected_dns_sans: [%q]
-    issuer_certificate: %q
     service:
       unit: %q
       action: %q
-`, origin, serverCA, id, filepath.Join(dir, "client.token"), trust, name, destination, san, issuer, unit, action)
-	return writeInit(dir, "client.yaml", "deployment", body, map[string]string{
-		"client.token": token + "\n", "client.token.sha256": fmt.Sprintf("%x\n", hash),
-	}, func(path string) error {
+`, in.Origin, in.ServerCA, in.ID, filepath.Join(dir, "client.token"), in.Trust, issuer, in.Name, destination, in.SAN, in.Unit, in.Action)
+	files["client.token"] = token + "\n"
+	files["client.token.sha256"] = fmt.Sprintf("%x\n", hash)
+	return writeInit(dir, "client.yaml", "deployment", body, files, func(path string) error {
 		cfg, err := config.LoadClient(path)
 		if err != nil {
 			return err

@@ -55,6 +55,7 @@ CertPouchは、プライベートDNS、プライベートPKI、Pull型の証明�
 | --- | --- |
 | `certpouch configure dns` | 対話入力またはフラグでDNS・Sheets取得設定を生成 |
 | `certpouch configure server` / `certpouch configure client` | サーバー・取得ホストの初期設定を作成 |
+| `certpouch configure client-command` | CAをSHA-256の固定値で取得する取得ホスト用コマンドを表示 |
 | `certpouch pipeline --watch` | Sheets・NSD・証明書を定期同期 |
 | `certpouch server` | HTTPS配布サーバーを起動 |
 | `certpouch pull` | 証明書の更新を取得して配置 |

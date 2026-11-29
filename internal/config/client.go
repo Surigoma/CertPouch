@@ -51,8 +51,9 @@ type pullDocument struct {
 		TLSPrivateKey  string                `yaml:"tls_private_key"`
 	} `yaml:"client"`
 	Validation struct {
-		TrustCAFile string `yaml:"trust_ca_file"`
-		IssuerFile  string `yaml:"issuer_certificate"`
+		TrustCAFile     string `yaml:"trust_ca_file"`
+		IssuerFile      string `yaml:"issuer_certificate"`
+		IssuerFromChain bool   `yaml:"issuer_from_chain"`
 	} `yaml:"validation"`
 	Certificates []pullCertificate `yaml:"certificates"`
 }
@@ -109,6 +110,9 @@ func loadClient(path string, network bool) (Client, error) {
 	if err != nil {
 		return Client{}, fmt.Errorf("load certificate validation CA: %w", err)
 	}
+	if doc.Validation.IssuerFromChain && doc.Validation.IssuerFile != "" {
+		return Client{}, fmt.Errorf("validation.issuer_from_chain is incompatible with validation.issuer_certificate")
+	}
 	auth := doc.Client.Auth
 	if !auth.Valid() {
 		return Client{}, fmt.Errorf("client.auth must be token, mtls, or ip")
@@ -157,7 +161,13 @@ func loadClient(path string, network bool) (Client, error) {
 				return Client{}, fmt.Errorf("certificate destinations must not overlap")
 			}
 		}
-		policy, err := (certificateDocument{Name: target.Name, DNS: target.DNS, IPs: target.IPs, IssuerFile: target.IssuerFile}).policy(roots, doc.Validation.IssuerFile)
+		document := certificateDocument{Name: target.Name, DNS: target.DNS, IPs: target.IPs, IssuerFile: target.IssuerFile}
+		var policy pki.Policy
+		if target.IssuerFile == "" && doc.Validation.IssuerFromChain {
+			policy, err = document.chainIssuerPolicy(roots)
+		} else {
+			policy, err = document.policy(roots, doc.Validation.IssuerFile)
+		}
 		if err != nil {
 			return Client{}, fmt.Errorf("certificates[%d]: %w", i, err)
 		}

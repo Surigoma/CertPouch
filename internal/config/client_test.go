@@ -77,9 +77,23 @@ certificates:
 		t.Fatalf("mTLS configuration without credentials: %v", err)
 	}
 
+	chainIssuer := strings.Replace(base, fmt.Sprintf("issuer_certificate: %q", issuer), "issuer_from_chain: true", 1)
+	writeConfig(t, chainIssuer)
+	fromChain, err := LoadLocalClient(path)
+	if err != nil || !fromChain.Targets[0].Policy.IssuerFromChain || fromChain.Targets[0].Policy.Issuer != nil {
+		t.Fatalf("issuer_from_chain configuration: %+v, %v", fromChain.Targets, err)
+	}
+	writeConfig(t, chainIssuer+fmt.Sprintf("    issuer_certificate: %q\n", issuer))
+	pinned, err := LoadLocalClient(path)
+	if err != nil || pinned.Targets[0].Policy.IssuerFromChain || pinned.Targets[0].Policy.Issuer == nil {
+		t.Fatalf("per-certificate issuer should override issuer_from_chain: %v", err)
+	}
+
 	for _, tc := range []struct {
 		name, config, want string
 	}{
+		{"issuer and chain issuer", strings.Replace(base, "issuer_certificate:", "issuer_from_chain: true, issuer_certificate:", 1), "incompatible with validation.issuer_certificate"},
+		{"no issuer", strings.Replace(base, fmt.Sprintf(", issuer_certificate: %q", issuer), "", 1), "issuer path and expected SANs are required"},
 		{"two activation mechanisms", base + command + "    service: {unit: web.service, action: reload}\n", "cannot configure both service and command"},
 		{"empty executable", base + "    command: {args: [\"\"]}\n", "requires an executable"},
 		{"invalid command timeout", base + strings.Replace(command, "10s", "0s", 1), "must be a positive duration"},
