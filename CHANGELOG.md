@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.0](https://github.com/Surigoma/CertPouch/compare/v2.2.0...v2.3.0) (2026-11-29)
+
+
+### Features
+
+* add read-only admin web view of inventory domains ([cb61b9c](https://github.com/Surigoma/CertPouch/commit/cb61b9cbba0154fb016b0080291d35cb183472f3))
+* add read-only admin web view of inventory domains ([53a5827](https://github.com/Surigoma/CertPouch/commit/53a582779ab29c0f3a6c3e9e424a23159584534d))
+
 ## [2.2.0](https://github.com/Surigoma/CertPouch/compare/v2.1.0...v2.2.0) (2026-11-28)
 
 
