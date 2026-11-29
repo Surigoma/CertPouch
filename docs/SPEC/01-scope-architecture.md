@@ -47,6 +47,7 @@ flowchart LR
 | `internal/config` | YAML読み込み、厳密な検証 |
 | `internal/server` | HTTPS起動、停止、ルーティング |
 | `internal/distribution` | 配布契約、認証・認可 |
+| `internal/admin` | 閲覧専用の管理画面（ドメイン一覧）、閲覧者の認証 |
 | `internal/client` | 通信、在庫取得、同期制御 |
 | `internal/pki` | 証明書検証、発行・更新判定 |
 | `internal/storage` | 不変世代、公開対象の切り替え |
@@ -77,7 +78,7 @@ flowchart LR
 
 | コマンド | 動作 |
 | --- | --- |
-| `server --config PATH` | 設定・保存領域を検証してHTTPS配布を開始 |
+| `server --config PATH` | 設定・保存領域を検証してHTTPS配布を開始。`admin` 節があれば管理画面も別リスナーで開始 |
 | `server --check-config --config PATH` | 待ち受けせずに設定・TLS鍵ペア・公開ストアを確認 |
 | `pull --config PATH` | 認証、差分取得、検証、配置、reload、失敗時復旧 |
 | `pull --dry-run --config PATH` | 更新予定を表示 |

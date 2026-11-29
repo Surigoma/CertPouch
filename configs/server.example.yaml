@@ -85,3 +85,13 @@ distribution:
       # Also allow another inventory host to fetch a certificate:
       # certificate_access_overrides:
       #   web.example.internal: ["backup.pvt.example.internal"]
+
+# Optional read-only admin view (domain list) on its own HTTPS listener.
+# Writing any admin key enables it; auth must then be none, token, or ip.
+# admin:
+#   auth: "token"                 # or "none" / "ip"
+#   listen: "127.0.0.1:8444"      # default
+#   token_hash_file: "/etc/certpouch/tokens/admin.sha256"
+#   # allowed_ips: ["192.0.2.0/24"]  # with auth: ip
+#   # expires_within: "720h"
+#   # tls: {certificate_file: "/etc/certpouch/tls/admin.pem", private_key_file: "/etc/certpouch/tls/admin.key"}

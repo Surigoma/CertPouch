@@ -21,7 +21,7 @@
 
 ## server.yaml（v2形式）
 
-`server.yaml` は作業単位の4節だけで構成する。すべてのサーバー側コマンド（`server`、`pipeline`、`dns fetch|sync|diff|apply`、`cert publish|renew|status`）が同じファイルを読み、各コマンドは必要な節だけを検証する。全項目の例は[サーバー設定例](../../configs/server.example.yaml)を参照する。
+`server.yaml` は作業単位の4節と、任意の `admin` 節で構成する。すべてのサーバー側コマンド（`server`、`pipeline`、`dns fetch|sync|diff|apply`、`cert publish|renew|status`）が同じファイルを読み、各コマンドは必要な節だけを検証する。全項目の例は[サーバー設定例](../../configs/server.example.yaml)を参照する。
 
 | 節 | 役割 |
 | --- | --- |
@@ -29,6 +29,7 @@
 | `dns` | 正引きゾーン名、SOA・NS・TTL・固定レコード、管理するNSDのパス |
 | `certificates` | 既存CA、信頼CA、公開ストア、有効期間と更新時期、発行・配布する名前 |
 | `distribution` | HTTPS配布APIの待ち受け、TLS、定期読み直し、失効リスト、クライアントと取得制限 |
+| `admin` | 任意。閲覧専用の管理画面（ドメイン一覧）の待ち受け、認証、TLS |
 
 次の形式は受け付けない。検出した場合は、移行先のv2キーを示して起動を拒否する。
 
@@ -154,6 +155,10 @@ distribution:
       allowed_certificates: ["web.example.internal"]
       token_hash_file: "/etc/certpouch/tokens/web-server-01.sha256"
 ```
+
+### admin
+
+任意。ドメイン一覧を閲覧する管理画面を、配布APIとは別のHTTPSリスナーで提供する。いずれかのキーを書くと有効になり、`auth`（`none`・`token`・`ip`）の明示を必須とする。`listen` の既定は `127.0.0.1:8444`。項目、認証、表示内容は[管理用ドメイン一覧画面](09-admin-view.md)で定める。
 
 ## 配布認証の設定
 
