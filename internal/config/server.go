@@ -41,6 +41,9 @@ type Server struct {
 	ReloadInventoryPublications func() (map[string]pki.Policy, []distribution.Client, error)
 	RevocationFile              string
 	RevocationRefresh           time.Duration
+	// CABundle is the normalized certificates.trust_ca_file served at
+	// distribution.CAPath. It is nil unless distribution.ca_endpoint is true.
+	CABundle []byte
 	// Admin is nil unless the read-only admin view is configured.
 	Admin *Admin
 }
@@ -55,6 +58,7 @@ type serverDocument struct {
 		Refresh           string
 		RevocationFile    string
 		RevocationRefresh string
+		CAEndpoint        bool
 		TLS               struct {
 			Certificate string
 			PrivateKey  string
@@ -140,6 +144,30 @@ func readServerDocument(path string) (serverDocument, error) {
 	return decodeServer(body)
 }
 
+// DistributionCA reads the CA bundle a server publishes at distribution.CAPath
+// without loading the inventory or publication store.
+func DistributionCA(path string) ([]*x509.Certificate, error) {
+	doc, err := readServerDocument(path)
+	if err != nil {
+		return nil, err
+	}
+	if !doc.Server.CAEndpoint {
+		return nil, fmt.Errorf("set distribution.ca_endpoint: true so clients can fetch the CA")
+	}
+	if !filepath.IsAbs(doc.Storage.TrustCAFile) {
+		return nil, fmt.Errorf("certificates.trust_ca_file must be an absolute path")
+	}
+	body, err := readFile(doc.Storage.TrustCAFile, false, 1<<20)
+	if err != nil {
+		return nil, fmt.Errorf("read certificates.trust_ca_file %s: %w", doc.Storage.TrustCAFile, err)
+	}
+	_, certificates, err := distribution.CABundle(body)
+	if err != nil {
+		return nil, fmt.Errorf("certificates.trust_ca_file: %w", err)
+	}
+	return certificates, nil
+}
+
 var errIssuanceWithoutInventory = fmt.Errorf("certificates.issuer without certificates.targets issues a certificate for every inventory name and requires inventory.cache_file or inventory.csv_files")
 
 func loadServerDocument(doc serverDocument) (Server, error) {
@@ -183,6 +211,12 @@ func loadServerDocument(doc serverDocument) (Server, error) {
 		Listen: doc.Server.Listen, TLSCertificate: doc.Server.TLS.Certificate,
 		TLSPrivateKey: doc.Server.TLS.PrivateKey, CertificateDir: doc.Storage.CertificateDir,
 		Policies: make(map[string]pki.Policy),
+	}
+	if doc.Server.CAEndpoint {
+		result.CABundle, _, err = distribution.CABundle(rootsPEM)
+		if err != nil {
+			return Server{}, fmt.Errorf("distribution.ca_endpoint: certificates.trust_ca_file: %w", err)
+		}
 	}
 	if path := doc.Server.TLS.ClientCA; path != "" {
 		if !filepath.IsAbs(path) {
@@ -413,7 +447,23 @@ func (c certificateDocument) policy(roots *x509.CertPool, defaultIssuer string) 
 	if err != nil || !issuer.IsCA {
 		return pki.Policy{}, fmt.Errorf("invalid issuer CA certificate")
 	}
-	policy := pki.Policy{Roots: roots, Issuer: issuer, DNS: c.DNS}
+	return c.namePolicy(pki.Policy{Roots: roots, Issuer: issuer})
+}
+
+// chainIssuerPolicy trusts the direct issuer supplied with each bundle, as
+// long as it chains to roots. It is used only when a client opts in.
+func (c certificateDocument) chainIssuerPolicy(roots *x509.CertPool) (pki.Policy, error) {
+	if c.DNS == nil && c.IPs == nil && isCertificateHostname(c.Name) {
+		c.DNS = []string{c.Name}
+	}
+	if len(c.DNS)+len(c.IPs) == 0 {
+		return pki.Policy{}, fmt.Errorf("expected SANs are required")
+	}
+	return c.namePolicy(pki.Policy{Roots: roots, IssuerFromChain: true})
+}
+
+func (c certificateDocument) namePolicy(policy pki.Policy) (pki.Policy, error) {
+	policy.DNS = c.DNS
 	for _, name := range c.DNS {
 		if name == "" || strings.ContainsAny(name, "* \t\r\n") {
 			return pki.Policy{}, fmt.Errorf("invalid expected DNS SAN")

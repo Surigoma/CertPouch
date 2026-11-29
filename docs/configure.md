@@ -103,7 +103,10 @@ certpouch dns sync --config /etc/certpouch/server.yaml --dry-run
 ```sh
 certpouch configure server --help
 certpouch configure client --help
+certpouch configure client-command --help
 ```
+
+`configure client-command` は配布サーバーで実行し、CAのSHA-256固定値を含む `configure client` のコマンドを表示します。取得ホストでそのコマンドを実行すると、CAを配布サーバーから取得し、発行者は配布されたチェーンから取ります。CAファイルを取得ホストへ配る必要はありません。サーバーに `distribution.ca_endpoint: true` が必要です。[手動配布の手順2](manual-distribution.md#2-configure-で初期設定を作る)
 
 名前と発行者の設定:
 

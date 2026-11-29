@@ -53,7 +53,8 @@ The CLI lives in `cmd/certpouch`. Internal packages cover YAML configuration, th
 | `install.sh` / `uninstall.sh` | Installs or removes the Linux binary while preserving configuration, credentials, certificates, state, and systemd units. |
 | `certpouch update [--check]` | Checks the latest stable GitHub Release and atomically replaces a standalone Linux executable after verification. For an `install.sh` installation it also refreshes the install manifest hash and bundled uninstaller, refusing if the binary no longer matches the manifest. |
 | `certpouch configure dns` | Creates validated DNS and optional Sheets-fetch configuration from flags or prompts. Never overwrites existing files. |
-| `certpouch configure client` | Creates a client YAML, random token, SHA-256 token hash, and deployment directory under a new output directory on Linux. |
+| `certpouch configure client` | Creates a client YAML, random token, SHA-256 token hash, and deployment directory under a new output directory on Linux. With `--ca-sha256`, fetches the trust CA from the server and keeps only certificates matching the pins. |
+| `certpouch configure client-command` | On the server, prints a `configure client` command line that carries the SHA-256 pin of each trust CA. Prints no credentials. |
 | `certpouch configure server` | Creates a server YAML and publication store from the client hash, TLS files, and existing DNS inventory. |
 | `certpouch server --config PATH` | Loads validated publications and serves the HTTPS API. `--check-config` validates without opening the listener. |
 | `certpouch pull --config PATH` | Compares authorized inventory with local state, then downloads, validates, and deploys updates. `--dry-run` previews without fetching private keys or changing anything. |
@@ -112,6 +113,7 @@ Use documentation-only addresses and domains in examples. Restrict access to con
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/v1/health` | Reports server health, including publication and inventory refresh failures and configured inventory expiry. |
+| `GET /api/v1/ca` | Only with `distribution.ca_endpoint: true`: returns the public trust CA certificates without authentication, for pinned client setup. |
 | `GET /api/v1/certificates` | Lists authorized current certificates and their metadata. |
 | `GET /api/v1/certificates/{name}/metadata` | Returns metadata for a certificate's current generation. |
 | `GET /api/v1/certificates/{name}/download?version={version}` | Returns the requested generation and its artifact hashes. |
@@ -125,7 +127,7 @@ See the [API contract](docs/SPEC/03-distribution-api.md).
 
 ## Certificate validation, deployment, and renewal
 
-**Validation.** Before publication and before deployment, CertPouch checks the leaf and key pair, the validity period, the DNS/IP SAN set, the direct issuer, the intermediate chain, and an explicit Server Authentication EKU. Distributed keys are RSA, at least 2048 bits, in unencrypted PKCS#1 or PKCS#8 PEM. The CA private key is never part of a distributed bundle.
+**Validation.** Before publication and before deployment, CertPouch checks the leaf and key pair, the validity period, the DNS/IP SAN set, the direct issuer, the intermediate chain, and an explicit Server Authentication EKU. A client that sets `validation.issuer_from_chain: true` takes the direct issuer from the distributed chain instead of a local file, and still requires the chain to verify to its trust CA. Distributed keys are RSA, at least 2048 bits, in unencrypted PKCS#1 or PKCS#8 PEM. The CA private key is never part of a distributed bundle.
 
 **Deployment.**
 

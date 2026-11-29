@@ -74,6 +74,9 @@ distribution:
     # client_ca: "/etc/certpouch/tls/client-ca.pem"
   # Optional deny-only list, reloaded every 5s by default.
   # revocation_file: "/etc/certpouch/revocations.yaml"
+  # Optional: serve certificates.trust_ca_file at /api/v1/ca so clients can
+  # set up with configure client --ca-sha256 (see configure client-command).
+  # ca_endpoint: true
   clients:
     - id: "web-server-01"
       enabled: true

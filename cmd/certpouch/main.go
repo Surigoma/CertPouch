@@ -208,7 +208,7 @@ func runServerWith(ctx context.Context, args []string, stdout, stderr io.Writer,
 		})
 	}
 	listeners := []func(context.Context) error{func(ctx context.Context) error {
-		return server.Run(ctx, cfg.Listen, cfg.TLSCertificate, cfg.TLSPrivateKey, cfg.TLSClientCAs, handler)
+		return server.Run(ctx, cfg.Listen, cfg.TLSCertificate, cfg.TLSPrivateKey, cfg.TLSClientCAs, distribution.WithCAEndpoint(cfg.CABundle, handler))
 	}}
 	if adminHandler != nil {
 		if cfg.Admin.Access.Auth == admin.AuthNone {
@@ -249,6 +249,7 @@ const commandHelp = `Usage: certpouch <command> [options]
 
 Setup and regular operation:
   configure dns|server|client   Generate initial configuration
+  configure client-command      Print a client setup command that pins the CA
   pipeline --watch              Synchronize Sheets, NSD, and certificates
   server                        Serve certificates over HTTPS
   pull                          Retrieve and deploy certificates

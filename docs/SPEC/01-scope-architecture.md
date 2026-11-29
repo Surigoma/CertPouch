@@ -71,7 +71,8 @@ flowchart LR
 | コマンド | 動作 |
 | --- | --- |
 | `configure dns` | フラグまたは対話入力から、DNS設定と任意のSheets取得設定を新規ディレクトリへ生成 |
-| `configure server` / `configure client` | サーバー・クライアントの初期設定を新規ディレクトリに生成 |
+| `configure server` / `configure client` | サーバー・クライアントの初期設定を新規ディレクトリに生成。`configure client --ca-sha256` は配布サーバーから信頼CAを固定値で取得する |
+| `configure client-command` | 配布サーバーで、CAの固定値を含む `configure client` のコマンドを表示 |
 | `update [--check]` | GitHubの安定版Releaseを確認し、Linuxの単体バイナリまたは `install.sh` で配置したバイナリを検証後に更新。管理下では管理情報のSHA-256とアンインストーラーも更新する。`--check` は版の比較だけを行う |
 
 ### 配布と配置

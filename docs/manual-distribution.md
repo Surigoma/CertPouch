@@ -37,6 +37,23 @@
      --issuer /etc/ssl/certpouch/intermediate.crt --unit nginx.service
    ```
 
+   CAファイルを取得ホストへ配らない場合は、配布サーバー側で次の操作を先に行います。
+   - `server.yaml` の `distribution` に `ca_endpoint: true` を加え、配布サーバーを起動します。
+   - 取得ホスト用のコマンドを表示します。
+
+   ```sh
+   certpouch configure client-command --config /etc/certpouch/server.yaml \
+     --url https://cert-server.example.internal:8443 \
+     --id web-server-01 --name web.example.internal --unit nginx.service \
+     --out /etc/certpouch/client-init
+   ```
+
+   表示された1行を取得ホストで `sudo` を付けて実行します。この1行には、CAごとのSHA-256固定値（`--ca-sha256`）が入っています。
+   - 固定値と一致したCAだけが `trust-ca.pem` として保存され、`server.ca_file` と `validation.trust_ca_file` の両方に使われます。
+   - 発行者は配布されたチェーンから取ります（`issuer_from_chain: true`）。
+   - 配布サーバーのTLS証明書が別のCAで発行されている場合は、`--server-ca` を追加します。
+   - コマンドは秘密情報を含みませんが、改ざんされない経路で渡してください。仕組みは[CA取得の仕様](SPEC/03-distribution-api.md#ca取得と初期設定)を参照します。
+
 2. 生成された `client.token.sha256` だけを、配布サーバーの管理者へ安全に渡します。
 3. 配布サーバーで、受け取ったハッシュと台帳を指定して設定を作ります。JSONの台帳キャッシュを使う場合は、`--csv` の代わりに `--cache` を指定します。
 

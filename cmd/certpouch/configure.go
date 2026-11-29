@@ -25,7 +25,7 @@ func (values *repeatedFlag) Set(value string) error {
 	return nil
 }
 
-const configureHelp = "Usage: certpouch configure dns|server|client [options]\n\nRun certpouch configure <dns|server|client> --help for options.\n"
+const configureHelp = "Usage: certpouch configure dns|server|client|client-command [options]\n\nRun certpouch configure <dns|server|client|client-command> --help for options.\n"
 
 func runConfigure(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 1 && isHelp(args[0]) {
@@ -38,6 +38,9 @@ func runConfigure(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 	}
 	if args[0] == "server" || args[0] == "client" {
 		return runInit(args, stdout, stderr)
+	}
+	if args[0] == "client-command" {
+		return runClientCommand(args[1:], stdout, stderr)
 	}
 	if args[0] != "dns" {
 		fmt.Fprint(stderr, configureHelp)

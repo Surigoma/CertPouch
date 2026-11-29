@@ -55,6 +55,7 @@ You manage two YAML files. Each one references the TLS, CA, and token files it n
 | --- | --- |
 | `certpouch configure dns` | Generate DNS and Sheets-fetch configuration interactively or from flags |
 | `certpouch configure server` / `certpouch configure client` | Generate the initial distribution configuration |
+| `certpouch configure client-command` | Print a client setup command that fetches the CA by its SHA-256 pin |
 | `certpouch pipeline --watch` | Synchronize Sheets, NSD, and certificates periodically |
 | `certpouch server` | Start the HTTPS distribution server |
 | `certpouch pull` | Fetch and deploy certificate updates |

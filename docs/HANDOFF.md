@@ -18,6 +18,9 @@
   - YAMLエラーは値を表示せず、行・列と未知・重複キー名を示す。
   - `configure dns` と `configure server` もv2形式を出力する。
 - `configure client` と `configure server` は、新規ディレクトリに検証済みの初期設定と配置先・公開ストアを作成する。配布サーバーへ渡す資格情報はクライアントトークンのハッシュ。[初期化手順](manual-distribution.md#2-configure-で初期設定を作る)
+- `distribution.ca_endpoint`、`configure client-command`、`configure client --ca-sha256`、`validation.issuer_from_chain` により、取得ホストへCAファイルを配らずに初期設定できる。[CA取得](SPEC/03-distribution-api.md#ca取得と初期設定)
+  - 固定値の照合と、固定したCAによるTLS証明書の事後検証は、Windows上の単体試験で確認した。
+  - `configure client` から先の通し試験はLinux限定のため、未実行。
 - Go 1.26.11以降を使う。配布APIのルーティングと共通処理にはGin v1.12.0を使う。
 
 ### PKIと公開
