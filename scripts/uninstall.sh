@@ -72,6 +72,12 @@ if [[ -e $binary ]]; then
   fi
   rm -f -- "$binary"
 fi
+# Files left by `certpouch update` next to the managed binary.
+for leftover in "$binary.previous" "$binary.update-lock"; do
+  if [[ -f $leftover && ! -L $leftover ]]; then
+    rm -f -- "$leftover"
+  fi
+done
 
 rm -f -- "$manifest"
 rm -f -- "$uninstaller"

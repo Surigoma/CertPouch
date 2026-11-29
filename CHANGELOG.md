@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.4.0](https://github.com/Surigoma/CertPouch/compare/v2.3.0...v2.4.0) (2026-11-29)
+
+
+### Features
+
+* update install.sh-managed installations with certpouch update ([edc01c1](https://github.com/Surigoma/CertPouch/commit/edc01c1690fe5efc7a77d3680206c4254bd0b2d7))
+* update install.sh-managed installations with certpouch update ([118d07e](https://github.com/Surigoma/CertPouch/commit/118d07e334d182c8fd52ed04f4c68081fbf4ff68))
+
+## [2.3.0](https://github.com/Surigoma/CertPouch/compare/v2.2.0...v2.3.0) (2026-11-29)
+
+
+### Features
+
+* add read-only admin web view of inventory domains ([cb61b9c](https://github.com/Surigoma/CertPouch/commit/cb61b9cbba0154fb016b0080291d35cb183472f3))
+* add read-only admin web view of inventory domains ([53a5827](https://github.com/Surigoma/CertPouch/commit/53a582779ab29c0f3a6c3e9e424a23159584534d))
+
 ## [2.2.0](https://github.com/Surigoma/CertPouch/compare/v2.1.0...v2.2.0) (2026-11-28)
 
 

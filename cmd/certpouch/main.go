@@ -113,6 +113,12 @@ func runCommandGroup(ctx context.Context, group string, args []string, stdout, s
 }
 
 func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return runServerWith(ctx, args, stdout, stderr, nil)
+}
+
+// runServerWith lets tests shorten refresh intervals after the configuration
+// has passed validation, without relaxing the configured minimums.
+func runServerWith(ctx context.Context, args []string, stdout, stderr io.Writer, adjust func(*config.Server)) int {
 	flags := flag.NewFlagSet("server", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	path := flags.String("config", "", "path to the server YAML configuration")
@@ -128,6 +134,9 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
+	}
+	if adjust != nil {
+		adjust(&cfg)
 	}
 	publications, err := storage.Load(cfg.CertificateDir, cfg.Policies)
 	if err != nil {

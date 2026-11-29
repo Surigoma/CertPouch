@@ -46,10 +46,11 @@ func (g github) apply(ctx context.Context, path string, running os.FileInfo, cur
 	if !parent.IsDir() || !ownedAndProtected(parent) {
 		return "", false, fmt.Errorf("the executable directory must be owned by the update user and protected from other writers")
 	}
+	managedData := ""
 	if filepath.Base(dir) == "bin" {
-		manifest := filepath.Join(filepath.Dir(dir), "share", "certpouch", "install-manifest")
-		if _, err := os.Lstat(manifest); !os.IsNotExist(err) {
-			return "", false, fmt.Errorf("use the release installer to update a managed installation")
+		data := filepath.Join(filepath.Dir(dir), "share", "certpouch")
+		if _, err := os.Lstat(filepath.Join(data, manifestName)); !os.IsNotExist(err) {
+			managedData = data
 		}
 	}
 	lock, err := lockUpdate(path + ".update-lock")
@@ -63,6 +64,12 @@ func (g github) apply(ctx context.Context, path string, running os.FileInfo, cur
 	}
 	if !info.Mode().IsRegular() || !ownedAndProtected(info) || !os.SameFile(running, info) {
 		return "", false, fmt.Errorf("the executable is unsafe or was already replaced")
+	}
+	var managed *managedInstall
+	if managedData != "" {
+		if managed, err = loadManagedInstall(managedData, path); err != nil {
+			return "", false, err
+		}
 	}
 	staging, err := os.MkdirTemp(dir, ".certpouch-update-")
 	if err != nil {
@@ -85,11 +92,31 @@ func (g github) apply(ctx context.Context, path string, running os.FileInfo, cur
 	if err := verifyExecutable(ctx, candidate, tag); err != nil {
 		return "", false, err
 	}
+	if managed != nil {
+		defer managed.cleanup()
+		if err := managed.stageUninstaller(archive, name+"/uninstall.sh"); err != nil {
+			return "", false, err
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
+	if managed != nil {
+		if err := managed.installUninstaller(); err != nil {
+			return "", false, err
+		}
+	}
 	if err := replaceExecutable(path, info, candidate, staging); err != nil {
 		return "", false, err
+	}
+	if managed != nil {
+		if err := managed.recordExecutable(path); err != nil {
+			// The old executable still matches the old manifest, so restore it.
+			if rollback := os.Rename(path+".previous", path); rollback != nil {
+				return "", false, fmt.Errorf("%w; restoring the previous executable also failed: %v", err, rollback)
+			}
+			return "", false, fmt.Errorf("%w; the previous executable was restored", err)
+		}
 	}
 	return tag, true, nil
 }
