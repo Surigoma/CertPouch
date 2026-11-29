@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Surigoma/CertPouch/internal/storage"
 )
 
 func TestPublicationStatusUsesOnlyPublicCertificates(t *testing.T) {
@@ -70,7 +72,7 @@ func TestPublicationStatusUsesOnlyPublicCertificates(t *testing.T) {
 	if code := runPublicationStatus([]string{"--config", config, "--expires-within", "24h"}, &stdout, &stderr, now); code != 1 {
 		t.Fatalf("expected warning exit status: %d %s", code, &stderr)
 	}
-	var items []publicationStatus
+	var items []storage.PublicationStatus
 	if err := json.Unmarshal(stdout.Bytes(), &items); err != nil {
 		t.Fatal(err)
 	}

@@ -82,7 +82,7 @@ func legacyRows(groups [][][]string, fallback, zone string) (Inventory, error) {
 				for alias := range strings.SplitSeq(row[6], ",") {
 					alias = strings.ReplaceAll(alias, " ", "")
 					if alias != "" {
-						records = append(records, Record{Name: alias + "." + zone, Type: "A", Value: value})
+						records = append(records, Record{Name: alias + "." + zone, Type: "A", Value: value, Alias: true})
 					}
 				}
 			}
