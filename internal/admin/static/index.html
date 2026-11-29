@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>CertPouch ドメイン一覧</title>
+<link rel="stylesheet" href="/ui/app.css">
+<script src="/ui/app.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap bar-inner">
+    <span class="mark">CertPouch</span>
+    <span class="sub">ドメイン一覧</span>
+    <span class="generated">取得 {{time .GeneratedAtPtr}}</span>
+  </div>
+</header>
+<main class="wrap">
+  {{$s := .Summary}}
+  <section class="cards" aria-label="概要">
+    <div class="card">
+      <h2>台帳</h2>
+      <p class="state state-{{.Inventory.State}}">{{label .Inventory.State}}</p>
+      <dl>
+        <dt>最終取得</dt><dd>{{time .Inventory.FetchedAt}}</dd>
+        <dt>ホスト / 別名</dt><dd>{{$s.Hosts}} / {{$s.Aliases}}</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h2>DNS反映</h2>
+      <p class="state state-{{.DNS.State}}">{{label .DNS.State}}</p>
+      <dl>
+        <dt>最終反映</dt><dd>{{time .DNS.ActivatedAt}}</dd>
+        <dt>未反映</dt><dd>{{$s.DNSPending}}</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h2>証明書</h2>
+      <p class="counts">
+        <span class="badge cert-valid">有効 {{$s.CertValid}}</span>
+        <span class="badge cert-expiring">期限間近 {{$s.CertExpiring}}</span>
+        <span class="badge cert-ng">要確認 {{$s.CertNG}}</span>
+      </p>
+    </div>
+  </section>
+
+  <section class="list" aria-label="ドメイン">
+    <div class="tools" hidden>
+      <input id="filter" type="search" placeholder="名前またはIPで絞り込み" aria-label="名前またはIPで絞り込み">
+      <select id="kind" aria-label="種別">
+        <option value="">すべての種別</option>
+        <option value="host">ホスト</option>
+        <option value="alias">別名</option>
+        <option value="target">個別設定</option>
+      </select>
+      <label class="check"><input id="attention" type="checkbox"> 要対応のみ</label>
+      <span id="shown" class="shown" aria-live="polite"></span>
+    </div>
+    {{if .Domains}}
+    <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>名前</th><th>種別</th><th>IP</th><th>DNS</th><th>証明書</th><th>有効期限</th></tr>
+      </thead>
+      <tbody>
+      {{range .Domains}}
+        <tr data-kind="{{.Kind}}" data-attention="{{.NeedsAttention}}" data-search="{{.Name}} {{join .Addresses " "}}">
+          <td class="name">{{.Name}}</td>
+          <td><span class="kind kind-{{.Kind}}">{{label .Kind}}</span></td>
+          <td class="mono">{{if .Addresses}}{{join .Addresses ", "}}{{else}}—{{end}}</td>
+          <td>
+            <span class="badge dns-{{.DNS}}">{{label .DNS}}</span>
+            {{if eq .DNS "pending"}}<span class="note">配信中: {{if .ServedAddresses}}{{join .ServedAddresses ", "}}{{else}}なし{{end}}</span>{{end}}
+          </td>
+          {{with .Certificate}}
+          <td><span class="badge cert-{{.State}}">{{label .State}}</span></td>
+          <td class="mono">{{time .NotAfter}}</td>
+          {{else}}
+          <td><span class="muted">対象外</span></td>
+          <td class="mono">—</td>
+          {{end}}
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    </div>
+    <p id="empty" class="empty" hidden>条件に合うドメインはありません。</p>
+    {{else}}
+    <p class="empty">表示できるドメインはありません。</p>
+    {{end}}
+  </section>
+</main>
+</body>
+</html>

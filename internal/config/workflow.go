@@ -57,6 +57,7 @@ type workflowDocument struct {
 		} `yaml:"tls"`
 		Clients []clientDocument `yaml:"clients"`
 	} `yaml:"distribution"`
+	Admin adminDocument `yaml:"admin"`
 }
 
 // targetDocument names one explicitly managed certificate. Without targets,
@@ -155,6 +156,7 @@ func decodeServer(body []byte) (serverDocument, error) {
 	doc.Server.RevocationFile = distribution.RevocationFile
 	doc.Server.RevocationRefresh = distribution.RevocationRefresh
 	doc.Clients = distribution.Clients
+	doc.Admin = input.Admin
 	return doc, nil
 }
 

@@ -9,18 +9,8 @@ import (
 	"time"
 
 	"github.com/Surigoma/CertPouch/internal/config"
-	"github.com/Surigoma/CertPouch/internal/pki"
 	"github.com/Surigoma/CertPouch/internal/storage"
 )
-
-type publicationStatus struct {
-	Name        string     `json:"name"`
-	Version     string     `json:"version,omitempty"`
-	State       string     `json:"state"`
-	NotBefore   *time.Time `json:"not_before,omitempty"`
-	NotAfter    *time.Time `json:"not_after,omitempty"`
-	Fingerprint string     `json:"fingerprint,omitempty"`
-}
 
 func runPublicationStatus(args []string, stdout, stderr io.Writer, now time.Time) int {
 	flags := flag.NewFlagSet("cert status", flag.ContinueOnError)
@@ -47,9 +37,9 @@ func runPublicationStatus(args []string, stdout, stderr io.Writer, now time.Time
 		}
 	}
 	code := 0
-	report := make([]publicationStatus, 0, len(names))
+	report := make([]storage.PublicationStatus, 0, len(names))
 	for _, name := range names {
-		item := inspectPublication(directory, name, now, *threshold)
+		item := storage.InspectPublication(directory, name, now, *threshold)
 		if item.State != "valid" {
 			code = 1
 		}
@@ -62,36 +52,4 @@ func runPublicationStatus(args []string, stdout, stderr io.Writer, now time.Time
 		return 1
 	}
 	return code
-}
-
-func inspectPublication(directory, name string, now time.Time, threshold time.Duration) publicationStatus {
-	version, body, err := storage.ReadPublicLeaf(directory, name)
-	item := publicationStatus{Name: name, Version: version, State: "unreadable"}
-	if err != nil {
-		return item
-	}
-	if version == "" {
-		item.State = "missing"
-		return item
-	}
-	description, err := pki.DescribeLeaf(body)
-	if err != nil {
-		item.State = "invalid"
-		return item
-	}
-	start, end := description.Leaf.NotBefore.UTC(), description.Leaf.NotAfter.UTC()
-	item.NotBefore, item.NotAfter, item.Fingerprint = &start, &end, description.Fingerprint
-	switch {
-	case description.Leaf.IsCA || !start.Before(end):
-		item.State = "invalid"
-	case now.Before(start):
-		item.State = "not_yet_valid"
-	case !now.Before(end):
-		item.State = "expired"
-	case !end.After(now.Add(threshold)):
-		item.State = "expiring"
-	default:
-		item.State = "valid"
-	}
-	return item
 }
