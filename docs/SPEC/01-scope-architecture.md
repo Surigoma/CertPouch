@@ -54,7 +54,7 @@ flowchart LR
 | `internal/deployment` | ローカル配置、systemd操作、復旧 |
 | `internal/dns` | 在庫アダプター、ゾーン生成・適用 |
 | `internal/sheets` | Google Sheets APIとサービスアカウント認証による台帳取得 |
-| `internal/update` | GitHub Releaseの確認、配布アーカイブの検証、Linux単体バイナリの切り替え |
+| `internal/update` | GitHub Releaseの確認、配布アーカイブの検証、Linux単体バイナリと `install.sh` 管理下のバイナリ・管理情報の切り替え |
 | `configs`、`docs`、`assets` | 設定例・systemdユニット例、文書、ブランド資産 |
 
 設計方針:
@@ -72,7 +72,7 @@ flowchart LR
 | --- | --- |
 | `configure dns` | フラグまたは対話入力から、DNS設定と任意のSheets取得設定を新規ディレクトリへ生成 |
 | `configure server` / `configure client` | サーバー・クライアントの初期設定を新規ディレクトリに生成 |
-| `update [--check]` | GitHubの安定版Releaseを確認し、Linuxの単体バイナリを検証後に更新。`--check` は版の比較だけを行う |
+| `update [--check]` | GitHubの安定版Releaseを確認し、Linuxの単体バイナリまたは `install.sh` で配置したバイナリを検証後に更新。管理下では管理情報のSHA-256とアンインストーラーも更新する。`--check` は版の比較だけを行う |
 
 ### 配布と配置
 

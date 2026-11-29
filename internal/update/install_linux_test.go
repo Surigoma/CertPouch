@@ -48,6 +48,13 @@ func TestApplyVerifiedRelease(t *testing.T) {
 	if _, err := tw.Write(body); err != nil {
 		t.Fatal(err)
 	}
+	uninstaller := []byte("#!/bin/sh\n# release uninstaller\n")
+	if err := tw.WriteHeader(&tar.Header{Name: name + "/uninstall.sh", Mode: 0755, Size: int64(len(uninstaller))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(uninstaller); err != nil {
+		t.Fatal(err)
+	}
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -60,9 +67,14 @@ func TestApplyVerifiedRelease(t *testing.T) {
 		latest    string
 		badDigest bool
 		locked    bool
+		managed   bool
+		tampered  bool
 		update    bool
 	}{
 		{label: "update", latest: newVersion, update: true},
+		{label: "managed update", latest: newVersion, managed: true, update: true},
+		{label: "managed checksum failure", latest: newVersion, managed: true, badDigest: true},
+		{label: "managed binary modified", latest: newVersion, managed: true, tampered: true},
 		{label: "checksum failure", latest: newVersion, badDigest: true},
 		{label: "concurrent update", latest: newVersion, locked: true},
 		{label: "no downgrade", latest: "v0.1.0"},
@@ -74,6 +86,29 @@ func TestApplyVerifiedRelease(t *testing.T) {
 			}
 			path := filepath.Join(folder, "certpouch")
 			original := []byte("original binary")
+			data := filepath.Join(folder, "share", "certpouch")
+			manifest := filepath.Join(data, manifestName)
+			oldManifest := ""
+			if tc.managed {
+				path = filepath.Join(folder, "bin", "certpouch")
+				for _, dir := range []string{filepath.Dir(path), filepath.Dir(data), data} {
+					if err := os.Mkdir(dir, 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				recorded := sha256.Sum256(original)
+				oldManifest = fmt.Sprintf("format=1\nbinary=%s\nsha256=%x\nuninstaller=%s\n",
+					path, recorded, filepath.Join(data, "uninstall.sh"))
+				if err := os.WriteFile(manifest, []byte(oldManifest), 0644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(data, "uninstall.sh"), []byte("old uninstaller"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if tc.tampered {
+					original = []byte("locally modified binary")
+				}
+			}
 			if err := os.WriteFile(path, original, 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -109,7 +144,7 @@ func TestApplyVerifiedRelease(t *testing.T) {
 				}
 			})}}
 			if _, changed, err := g.apply(t.Context(), path, running, oldVersion); changed != tc.update ||
-				(err != nil) != (tc.badDigest || tc.locked) {
+				(err != nil) != (tc.badDigest || tc.locked || tc.tampered) {
 				t.Fatalf("update result = %t, %v", changed, err)
 			}
 			got, err := os.ReadFile(path)
@@ -123,6 +158,29 @@ func TestApplyVerifiedRelease(t *testing.T) {
 				}
 			} else if !bytes.Equal(got, original) {
 				t.Fatal("update modified the executable despite not installing a release")
+			}
+			if !tc.managed {
+				return
+			}
+			recorded, err := os.ReadFile(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			script, err := os.ReadFile(filepath.Join(data, "uninstall.sh"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.update {
+				want := fmt.Sprintf("format=1\nbinary=%s\nsha256=%x\nuninstaller=%s\n",
+					path, sha256.Sum256(body), filepath.Join(data, "uninstall.sh"))
+				if string(recorded) != want || !bytes.Equal(script, uninstaller) {
+					t.Fatalf("managed install metadata was not updated:\n%s", recorded)
+				}
+			} else if string(recorded) != oldManifest || string(script) != "old uninstaller" {
+				t.Fatal("failed update modified managed install metadata")
+			}
+			if leftovers, _ := filepath.Glob(filepath.Join(data, ".certpouch-update-*")); len(leftovers) != 0 {
+				t.Fatalf("staging directories were left behind: %v", leftovers)
 			}
 		})
 	}
