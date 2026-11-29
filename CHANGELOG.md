@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.0](https://github.com/Surigoma/CertPouch/compare/v2.3.0...v2.4.0) (2026-11-29)
+
+
+### Features
+
+* update install.sh-managed installations with certpouch update ([edc01c1](https://github.com/Surigoma/CertPouch/commit/edc01c1690fe5efc7a77d3680206c4254bd0b2d7))
+* update install.sh-managed installations with certpouch update ([118d07e](https://github.com/Surigoma/CertPouch/commit/118d07e334d182c8fd52ed04f4c68081fbf4ff68))
+
 ## [2.3.0](https://github.com/Surigoma/CertPouch/compare/v2.2.0...v2.3.0) (2026-11-29)
 
 
