@@ -58,6 +58,7 @@
 - `status --config PATH` は、公開証明書の情報、配置状態、正常なPullで記録した最終同期時刻をローカルから表示する。
 - クライアントの `service.verify_tls` を指定すると、サービスがアクティブ世代の証明書を返すことを、配置後と復旧時に確認できる。[Keycloak向け設定例](client-deployment.md)
 - systemdの定期実行例と[導入手順](client-deployment.md)がある。
+- Proxmox VEの `pveproxy` へ `pvenode cert set` で反映する[手順](proxmox-deployment.md)がある。Proxmox VEの実機では未検証。
 
 ### DNS
 
