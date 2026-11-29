@@ -13,11 +13,33 @@ type Record struct {
 	Name  string
 	Type  string
 	Value string
+	// Alias marks a name taken from the inventory alias column.
+	Alias bool
 }
 
 // Inventory is a snapshot of host addresses declared in the DNS inventory.
 type Inventory struct {
 	addresses map[string][]netip.Addr
+	hosts     map[string]bool
+}
+
+// Entry is one inventory name with its addresses, for read-only listings.
+type Entry struct {
+	Name      string
+	Alias     bool
+	Addresses []netip.Addr
+}
+
+// Entries returns every name in ascending order. A name registered both as a
+// host and as an alias is reported as a host.
+func (inventory Inventory) Entries() []Entry {
+	entries := make([]Entry, 0, len(inventory.addresses))
+	for _, name := range inventory.Names() {
+		addresses := slices.Clone(inventory.addresses[name])
+		slices.SortFunc(addresses, netip.Addr.Compare)
+		entries = append(entries, Entry{Name: name, Alias: !inventory.hosts[name], Addresses: slices.Compact(addresses)})
+	}
+	return entries
 }
 
 func (inventory Inventory) HostCount() int {
@@ -35,6 +57,7 @@ func (inventory Inventory) Names() []string {
 
 func NewInventory(records []Record) (Inventory, error) {
 	addresses := make(map[string][]netip.Addr)
+	hosts := make(map[string]bool)
 	for i, record := range records {
 		recordType := strings.ToUpper(strings.TrimSpace(record.Type))
 		if recordType != "A" && recordType != "AAAA" {
@@ -47,8 +70,11 @@ func NewInventory(records []Record) (Inventory, error) {
 			return Inventory{}, fmt.Errorf("invalid address record at inventory row %d", i+1)
 		}
 		addresses[name] = append(addresses[name], addr)
+		if !record.Alias {
+			hosts[name] = true
+		}
 	}
-	return Inventory{addresses: addresses}, nil
+	return Inventory{addresses: addresses, hosts: hosts}, nil
 }
 
 // AllowedPrefixes returns exact host prefixes for the explicitly named hosts.

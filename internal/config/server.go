@@ -41,6 +41,8 @@ type Server struct {
 	ReloadInventoryPublications func() (map[string]pki.Policy, []distribution.Client, error)
 	RevocationFile              string
 	RevocationRefresh           time.Duration
+	// Admin is nil unless the read-only admin view is configured.
+	Admin *Admin
 }
 
 // serverDocument is the internal form of server.yaml. Only decodeServer fills
@@ -70,6 +72,7 @@ type serverDocument struct {
 	Renewal      Renewal
 	Certificates []certificateDocument
 	Clients      []clientDocument
+	Admin        adminDocument
 }
 
 type certificateDocument struct {
@@ -298,6 +301,9 @@ func loadServerDocument(doc serverDocument) (Server, error) {
 		result.Clients = append(result.Clients, client)
 		entries = append(append([]clientDocument(nil), doc.Clients...), implicit)
 	}
+	if result.Admin, err = doc.admin(result); err != nil {
+		return Server{}, err
+	}
 	if result.InventoryCertificates {
 		source, baseline := *doc.DNSInventory, result.Clients
 		result.ReloadInventoryPublications = func() (map[string]pki.Policy, []distribution.Client, error) {
@@ -494,20 +500,30 @@ func (c clientDocument) client(policies map[string]pki.Policy, inventory *dns.In
 		}
 		return client, nil
 	}
-	if !filepath.IsAbs(c.TokenHashFile) {
-		return client, fmt.Errorf("token_hash_file must be an absolute path")
-	}
-	body, err := readFile(c.TokenHashFile, true, sha256.Size*2+2)
+	hash, err := readTokenHash(c.TokenHashFile)
 	if err != nil {
-		return client, fmt.Errorf("read token hash file: %w", err)
+		return client, err
+	}
+	client.TokenHash = hash
+	return client, nil
+}
+
+func readTokenHash(path string) ([sha256.Size]byte, error) {
+	var hash [sha256.Size]byte
+	if !filepath.IsAbs(path) {
+		return hash, fmt.Errorf("token_hash_file must be an absolute path")
+	}
+	body, err := readFile(path, true, sha256.Size*2+2)
+	if err != nil {
+		return hash, fmt.Errorf("read token hash file: %w", err)
 	}
 	value := strings.TrimSuffix(strings.TrimSuffix(string(body), "\n"), "\r")
 	decoded, err := hex.DecodeString(value)
 	if err != nil || len(decoded) != sha256.Size || value != strings.ToLower(value) {
-		return client, fmt.Errorf("expected a lowercase SHA-256 token hash")
+		return hash, fmt.Errorf("expected a lowercase SHA-256 token hash")
 	}
-	copy(client.TokenHash[:], decoded)
-	return client, nil
+	copy(hash[:], decoded)
+	return hash, nil
 }
 
 func (c clientDocument) inventoryRules(policies map[string]pki.Policy, inventory dns.Inventory, dynamic bool) (map[string][]netip.Prefix, error) {

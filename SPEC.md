@@ -51,7 +51,7 @@ The CLI lives in `cmd/certpouch`. Internal packages cover YAML configuration, th
 | Command | Behavior |
 | --- | --- |
 | `install.sh` / `uninstall.sh` | Installs or removes the Linux binary while preserving configuration, credentials, certificates, state, and systemd units. |
-| `certpouch update [--check]` | Checks the latest stable GitHub Release and atomically replaces a standalone Linux executable after verification. |
+| `certpouch update [--check]` | Checks the latest stable GitHub Release and atomically replaces a standalone Linux executable after verification. For an `install.sh` installation it also refreshes the install manifest hash and bundled uninstaller, refusing if the binary no longer matches the manifest. |
 | `certpouch configure dns` | Creates validated DNS and optional Sheets-fetch configuration from flags or prompts. Never overwrites existing files. |
 | `certpouch configure client` | Creates a client YAML, random token, SHA-256 token hash, and deployment directory under a new output directory on Linux. |
 | `certpouch configure server` | Creates a server YAML and publication store from the client hash, TLS files, and existing DNS inventory. |

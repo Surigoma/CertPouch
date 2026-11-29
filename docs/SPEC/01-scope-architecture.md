@@ -47,13 +47,14 @@ flowchart LR
 | `internal/config` | YAML読み込み、厳密な検証 |
 | `internal/server` | HTTPS起動、停止、ルーティング |
 | `internal/distribution` | 配布契約、認証・認可 |
+| `internal/admin` | 閲覧専用の管理画面（ドメイン一覧）、閲覧者の認証 |
 | `internal/client` | 通信、在庫取得、同期制御 |
 | `internal/pki` | 証明書検証、発行・更新判定 |
 | `internal/storage` | 不変世代、公開対象の切り替え |
 | `internal/deployment` | ローカル配置、systemd操作、復旧 |
 | `internal/dns` | 在庫アダプター、ゾーン生成・適用 |
 | `internal/sheets` | Google Sheets APIとサービスアカウント認証による台帳取得 |
-| `internal/update` | GitHub Releaseの確認、配布アーカイブの検証、Linux単体バイナリの切り替え |
+| `internal/update` | GitHub Releaseの確認、配布アーカイブの検証、Linux単体バイナリと `install.sh` 管理下のバイナリ・管理情報の切り替え |
 | `configs`、`docs`、`assets` | 設定例・systemdユニット例、文書、ブランド資産 |
 
 設計方針:
@@ -71,13 +72,13 @@ flowchart LR
 | --- | --- |
 | `configure dns` | フラグまたは対話入力から、DNS設定と任意のSheets取得設定を新規ディレクトリへ生成 |
 | `configure server` / `configure client` | サーバー・クライアントの初期設定を新規ディレクトリに生成 |
-| `update [--check]` | GitHubの安定版Releaseを確認し、Linuxの単体バイナリを検証後に更新。`--check` は版の比較だけを行う |
+| `update [--check]` | GitHubの安定版Releaseを確認し、Linuxの単体バイナリまたは `install.sh` で配置したバイナリを検証後に更新。管理下では管理情報のSHA-256とアンインストーラーも更新する。`--check` は版の比較だけを行う |
 
 ### 配布と配置
 
 | コマンド | 動作 |
 | --- | --- |
-| `server --config PATH` | 設定・保存領域を検証してHTTPS配布を開始 |
+| `server --config PATH` | 設定・保存領域を検証してHTTPS配布を開始。`admin` 節があれば管理画面も別リスナーで開始 |
 | `server --check-config --config PATH` | 待ち受けせずに設定・TLS鍵ペア・公開ストアを確認 |
 | `pull --config PATH` | 認証、差分取得、検証、配置、reload、失敗時復旧 |
 | `pull --dry-run --config PATH` | 更新予定を表示 |

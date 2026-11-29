@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Surigoma/CertPouch/internal/admin"
 	"github.com/Surigoma/CertPouch/internal/config"
 	"github.com/Surigoma/CertPouch/internal/distribution"
 	"github.com/Surigoma/CertPouch/internal/server"
@@ -111,6 +113,12 @@ func runCommandGroup(ctx context.Context, group string, args []string, stdout, s
 }
 
 func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return runServerWith(ctx, args, stdout, stderr, nil)
+}
+
+// runServerWith lets tests shorten refresh intervals after the configuration
+// has passed validation, without relaxing the configured minimums.
+func runServerWith(ctx context.Context, args []string, stdout, stderr io.Writer, adjust func(*config.Server)) int {
 	flags := flag.NewFlagSet("server", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	path := flags.String("config", "", "path to the server YAML configuration")
@@ -126,6 +134,9 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
+	}
+	if adjust != nil {
+		adjust(&cfg)
 	}
 	publications, err := storage.Load(cfg.CertificateDir, cfg.Policies)
 	if err != nil {
@@ -148,10 +159,24 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	var adminHandler *admin.Handler
+	if cfg.Admin != nil {
+		adminHandler, err = admin.NewHandler(cfg.Admin.Access, cfg.Admin.Source, logger)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
 	if *check {
 		if _, err := tls.LoadX509KeyPair(cfg.TLSCertificate, cfg.TLSPrivateKey); err != nil {
 			fmt.Fprintf(stderr, "check server TLS key pair: %v\n", err)
 			return 1
+		}
+		if cfg.Admin != nil {
+			if _, err := tls.LoadX509KeyPair(cfg.Admin.TLSCertificate, cfg.Admin.TLSPrivateKey); err != nil {
+				fmt.Fprintf(stderr, "check admin TLS key pair: %v\n", err)
+				return 1
+			}
 		}
 		fmt.Fprintf(stderr, "server configuration valid (%d published certificates)\n", len(publications))
 		return 0
@@ -182,11 +207,42 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return config.LoadRevocations(cfg.RevocationFile)
 		})
 	}
-	if err := server.Run(ctx, cfg.Listen, cfg.TLSCertificate, cfg.TLSPrivateKey, cfg.TLSClientCAs, handler); err != nil {
+	listeners := []func(context.Context) error{func(ctx context.Context) error {
+		return server.Run(ctx, cfg.Listen, cfg.TLSCertificate, cfg.TLSPrivateKey, cfg.TLSClientCAs, handler)
+	}}
+	if adminHandler != nil {
+		if cfg.Admin.Access.Auth == admin.AuthNone {
+			logger.Warn("admin view has no authentication", "listen", cfg.Admin.Listen)
+		}
+		listeners = append(listeners, func(ctx context.Context) error {
+			return server.Run(ctx, cfg.Admin.Listen, cfg.Admin.TLSCertificate, cfg.Admin.TLSPrivateKey, nil, adminHandler)
+		})
+	}
+	if err := runListeners(ctx, listeners); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	return 0
+}
+
+// runListeners stops every listener as soon as one of them returns, so a
+// failed admin listener never leaves distribution running unnoticed.
+func runListeners(ctx context.Context, listeners []func(context.Context) error) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	results := make(chan error, len(listeners))
+	for _, listen := range listeners {
+		go func() { results <- listen(ctx) }()
+	}
+	var failures []error
+	for range listeners {
+		err := <-results
+		stop()
+		if err != nil && !errors.Is(err, context.Canceled) {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 const commandHelp = `Usage: certpouch <command> [options]
