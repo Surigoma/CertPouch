@@ -103,6 +103,7 @@ command:
 - 非ゼロ終了またはタイムアウトは反映失敗です。旧世代への切り戻し後も同じコマンドを実行します。
 - コマンドの標準出力と標準エラーは、Pullの出力に含めません。
 - コマンドの終了だけでなく実際のTLS配信まで確認するには、`command.verify_tls` を指定します。
+- Proxmox VEでは、`pvenode cert set` をコマンドに指定して `pveproxy` へ反映します。[Proxmox VEへの証明書配置](proxmox-deployment.md)
 
 **コンテナでの参照**
 
