@@ -1,12 +1,14 @@
 # CertPouch specification
 
+[日本語](SPEC.ja.md)
+
 CertPouch is a single Go binary for self-hosted private DNS, private PKI, and HTTPS pull-based certificate distribution. It uses an existing private CA and activates certificates and DNS on Linux. The license is MIT.
 
 How to read this document:
 
 - [Target scope](#target-scope) defines the intended workflow.
-- The remaining sections and the [detailed specifications](docs/SPEC/README.md) describe the current implementation.
-- [First deployment (Japanese)](docs/quickstart.md) walks through automated operation from Sheets and manual deployment of a single certificate.
+- The remaining sections and the [detailed specifications](docs/SPEC/README.en.md) describe the current implementation.
+- [First deployment](docs/quickstart.en.md) walks through automated operation from Sheets and manual deployment of a single certificate.
 
 ## Target scope
 
@@ -26,7 +28,7 @@ Authorization rules:
 - Each client can be restricted by inventory source IP match (the default), a certificate name allowlist, both, or explicitly neither.
 - A valid inventory change is never blocked by a threshold on removed or replaced records.
 
-See the [target workflow specification](docs/SPEC/08-inventory-workflow.md).
+See the [target workflow specification](docs/SPEC/08-inventory-workflow.en.md).
 
 ### Current implementation gap
 
@@ -44,7 +46,7 @@ See the [target workflow specification](docs/SPEC/08-inventory-workflow.md).
 | Distribution server | Loads validated generations from a local store and serves them over HTTPS. |
 | Receiving host | Retrieves only authorized certificates, validates the downloaded generation, switches its local `current` link, and runs the systemd action or command configured on that host. |
 
-The CLI lives in `cmd/certpouch`. Internal packages cover YAML configuration, the HTTPS server and distribution, the pull client, PKI, DNS, Sheets access, storage, and deployment. The Go version and module dependencies are in [go.mod](go.mod). See the [architecture diagram](docs/SPEC/01-scope-architecture.md#全体構成).
+The CLI lives in `cmd/certpouch`. Internal packages cover YAML configuration, the HTTPS server and distribution, the pull client, PKI, DNS, Sheets access, storage, and deployment. The Go version and module dependencies are in [go.mod](go.mod). See the [architecture diagram](docs/SPEC/01-scope-architecture.en.md#architecture).
 
 ## Command reference
 
@@ -71,9 +73,9 @@ The CLI lives in `cmd/certpouch`. Internal packages cover YAML configuration, th
 
 - Run `certpouch help <command>` or `--help` for the full flag list. Requested help goes to stdout.
 - Configuration paths are always explicit.
-- See the [CLI contract](docs/SPEC/01-scope-architecture.md#cli契約), the [configuration command](docs/configure.md), and [common command examples (Japanese)](docs/manual-distribution.md#普段使うコマンド).
+- See the [CLI contract](docs/SPEC/01-scope-architecture.en.md#cli-contract), the [configuration command](docs/configure.en.md), and [common command examples](docs/manual-distribution.en.md#everyday-commands).
 
-Release archives include Linux-only installation and removal scripts. They install only the executable and its management metadata, and they intentionally leave operational data and systemd configuration alone. See [Linux installation](docs/linux-installation.md).
+Release archives include Linux-only installation and removal scripts. They install only the executable and its management metadata, and they intentionally leave operational data and systemd configuration alone. See [Linux installation](docs/linux-installation.en.md).
 
 ## Configuration and authorization
 
@@ -91,7 +93,7 @@ Use `server.yaml` on the server and `client.yaml` on each receiving host. `serve
 - The YAML loaders reject unknown and duplicate keys.
 - Only the optional runtime revocation list lives outside these two files.
 
-See the [configuration guide](docs/configure.md), the [server YAML example](configs/server.example.yaml), and the [client YAML example](configs/client.example.yaml).
+See the [configuration guide](docs/configure.en.md), the [server YAML example](configs/server.example.yaml), and the [client YAML example](configs/client.example.yaml).
 
 ### Authentication and authorization
 
@@ -106,7 +108,7 @@ See the [configuration guide](docs/configure.md), the [server YAML example](conf
 - In DNS inventory mode with `distribution.auth: ip`, hosts that are not listed in `distribution.clients` can fetch the names whose inventory address matches their source IP. Requests without a client ID or with an unregistered ID use this rule; registered IDs keep their own settings, and disabled IDs are rejected.
 - The runtime revocation list can deny a client ID or an mTLS fingerprint.
 
-Use documentation-only addresses and domains in examples. Restrict access to configuration, credentials, and signing keys. See [configuration](docs/SPEC/02-configuration.md), [DNS authorization](docs/dns-inventory.md), [mTLS](docs/mtls.md), and [revocation](docs/client-revocation.md).
+Use documentation-only addresses and domains in examples. Restrict access to configuration, credentials, and signing keys. See [configuration](docs/SPEC/02-configuration.en.md), [DNS authorization](docs/dns-inventory.en.md), [mTLS](docs/mtls.en.md), and [revocation](docs/client-revocation.en.md).
 
 ## HTTPS distribution API
 
@@ -123,7 +125,7 @@ Use documentation-only addresses and domains in examples. Restrict access to con
 - Responses are JSON. The leaf, chain, and private key are separate artifacts.
 - Logs record distribution outcomes without secrets.
 
-See the [API contract](docs/SPEC/03-distribution-api.md).
+See the [API contract](docs/SPEC/03-distribution-api.en.md).
 
 ## Certificate validation, deployment, and renewal
 
@@ -138,7 +140,7 @@ See the [API contract](docs/SPEC/03-distribution-api.md).
 
 **Renewal.** Renewal uses Go's X.509 implementation and an existing RSA CA. It creates a new leaf key, validates the issued bundle, and then publishes it. For a supported encrypted PEM CA key, OpenSSL decrypts it in memory and reads the passphrase from a protected file descriptor. No new root CA is ever generated.
 
-See [deployment](docs/SPEC/04-certificate-deployment.md) and [renewal](docs/certificate-renewal.md).
+See [deployment](docs/SPEC/04-certificate-deployment.en.md) and [renewal](docs/certificate-renewal.en.md).
 
 ## NSD deployment
 
@@ -147,11 +149,11 @@ See [deployment](docs/SPEC/04-certificate-deployment.md) and [renewal](docs/cert
 3. The apply command validates the candidate and rollback generations, checks the active serials, switches the snapshot link atomically, reloads the affected zones, and confirms the new serials over loopback TCP.
 4. If activation fails, it restores the old records with newer serials when possible.
 
-Zone membership changes are configured separately in NSD. See [DNS and private PKI](docs/SPEC/05-dns-pki.md) and the [NSD guide](docs/dns-sync.md).
+Zone membership changes are configured separately in NSD. See [DNS and private PKI](docs/SPEC/05-dns-pki.en.md) and the [NSD guide](docs/dns-sync.en.md).
 
 ## Verification, releases, and branding
 
 - **Local verification** uses Go tests and vet, plus race testing for shared state. Integration tests use generated test CAs and isolated services.
-- **Before migrating** an existing deployment, verify the real inventory, NSD configuration, service permissions, CA protection, and backup recovery with the [acceptance guide](docs/release-and-acceptance.md).
+- **Before migrating** an existing deployment, verify the real inventory, NSD configuration, service permissions, CA protection, and backup recovery with the [acceptance guide](docs/release-and-acceptance.en.md).
 - **Releases:** GitHub Actions verifies the code. Release Please maintains a release PR and creates a tag and a draft release once that PR is merged. The workflow verifies and attaches the Linux amd64 and arm64 archives and checksums, then publishes the stable release. Manual rebuilds of existing drafts leave their publication state unchanged.
-- **Branding:** brand source assets, generated PNGs, and the MIT license are described in the [brand specification](docs/SPEC/07-brand.md).
+- **Branding:** brand source assets, generated PNGs, and the MIT license are described in the [brand specification](docs/SPEC/07-brand.en.md).

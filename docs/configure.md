@@ -1,5 +1,7 @@
 # CLIで初期設定を作る
 
+[English](configure.en.md)
+
 `certpouch configure` で、検証済みの初期設定を作成する方法を説明します。初回接続から日常のDNS更新、証明書の発行・配置までの流れは[利用シーン別の操作例](user-flows.md)を参照してください。
 
 ## 生成される設定

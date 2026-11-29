@@ -1,5 +1,7 @@
 # Linuxへのインストールと削除
 
+[English](linux-installation.en.md)
+
 リリースアーカイブには、Linux用バイナリ、`install.sh`、`uninstall.sh` が入っています。
 
 - インストーラーはバイナリだけを配置します。

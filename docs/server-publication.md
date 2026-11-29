@@ -1,5 +1,7 @@
 # サーバーへの証明書登録
 
+[English](server-publication.en.md)
+
 既存CAが発行したリーフ証明書と秘密鍵を、Linux上の配布サーバーへ `cert publish` で登録する手順です。
 
 ## 前提

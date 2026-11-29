@@ -1,5 +1,7 @@
 # Linuxでの証明書配置
 
+[English](client-deployment.en.md)
+
 取得ホストで証明書を配置し、利用サービスへ反映する手順です。例では手動設定の `/etc/certpouch/client.yaml` を使います。`configure client` で生成したYAMLを使う場合は、Pull、status、systemdユニットの `--config` を生成先に揃えてください。[手動配布の手順](manual-distribution.md)
 
 ## 準備

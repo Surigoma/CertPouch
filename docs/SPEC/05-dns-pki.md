@@ -1,5 +1,7 @@
 # DNS・Private PKI仕様
 
+[English](05-dns-pki.en.md)
+
 この文書は、DNS台帳の取得、NSD候補の生成と適用、既存CAによる証明書の発行・更新を定める。
 
 ## DNS機能の概要

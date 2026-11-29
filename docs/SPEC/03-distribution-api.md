@@ -1,5 +1,7 @@
 # 証明書配布API仕様
 
+[English](03-distribution-api.en.md)
+
 ## 要件
 
 - HTTPSのバージョン付きAPIとし、認証、送信元IP制限、証明書名ごとの認可を行う。

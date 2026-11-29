@@ -1,5 +1,7 @@
 # Proxmox VEへの証明書配置
 
+[English](proxmox-deployment.en.md)
+
 Proxmox VEのノードでCertPouchのPullを動かし、Web UIとAPI（`pveproxy`、ポート8006）の証明書を自動で更新する手順です。例のドメインとアドレスは文書用の値です。
 
 > [!NOTE]

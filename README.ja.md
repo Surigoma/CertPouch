@@ -77,9 +77,16 @@ CertPouchは、プライベートDNS、プライベートPKI、Pull型の証明�
 
 自動運用は `server.yaml` 1つで設定します。[DNSゾーン生成と適用](docs/dns-sync.md)・[証明書の登録手順](docs/server-publication.md)・[証明書の更新手順](docs/certificate-renewal.md)
 
+## 免責事項
+
+CertPouchは**現状のまま、いかなる保証もなく**提供されます。利用は**自己責任**でお願いします。DNSレコード、秘密鍵、証明書を扱い、サービスの再起動も行うため、設定の誤りや不具合によって、サービスの停止、証明書エラー、鍵の漏えいなどが起こり得ます。本ソフトウェアの利用によって生じたいかなる損害、データの消失、停止、セキュリティ事故についても、作者および貢献者は責任を負いません。詳しくは[MITライセンス](LICENSE)の条文を参照してください。
+
+本番環境で使う前に、隔離した環境で試し、ゾーン、鍵、サービス設定のバックアップを取り、[リリースと運用受け入れ](docs/release-and-acceptance.md)の確認を行ってください。
+
 ## 仕様とライセンス
 
-- [現行実装の全体仕様（英語）](SPEC.md)
+- [文書サイト](https://surigoma.github.io/CertPouch/)（[英語版](https://surigoma.github.io/CertPouch/en/)）
+- [現行実装の全体仕様](SPEC.ja.md)（英語の原本は `SPEC.md`）
 - [詳細仕様書](docs/SPEC/README.md)
 - [Taskでのビルド・テスト・リリース梱包](docs/release-and-acceptance.md#リリース候補)
 - [DNS台帳の記入例](docs/dns-inventory.md#台帳の記入例)

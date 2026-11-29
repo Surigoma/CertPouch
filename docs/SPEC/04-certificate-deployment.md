@@ -1,5 +1,7 @@
 # 証明書保存・検証・配置仕様
 
+[English](04-certificate-deployment.en.md)
+
 ## 要件
 
 **検証**
@@ -104,7 +106,8 @@ flowchart TD
 ### 配置先の形式
 
 - 配置先もサーバーと同じ `versions`・`current` 形式を使う。
-- サービスは `current/certificate.pem` と `current/private-key.pem` を参照する。必要な場合は、リーフと中間を連結した `fullchain.pem` をローカルで生成する。
+- クライアントは各世代に、配布された3つのartifactに加えて、リーフと中間を連結した `fullchain.pem` をローカルで生成する。
+- サービスは通常 `current/fullchain.pem` と `current/private-key.pem` を参照する。リーフだけが必要なサービスは `current/certificate.pem` を参照する。
 - 一時領域と確定世代は同じファイルシステムに置く。ファイルと親ディレクトリを同期し、電源断時の保証を確認する。
 - 原子的なポインター切り替えだけでは、サービスが別々のタイミングで開く複数ファイルが同じ世代である保証にはならない。更新中のサービスの起動・reloadを運用上で直列化し、初回のKeycloak試験で参照方法を確認することを導入条件とする。
 

@@ -1,5 +1,7 @@
 # 検証と運用
 
+[English](06-verification-operations.en.md)
+
 ## 試験要件
 
 - 単体試験と結合試験を用意する。

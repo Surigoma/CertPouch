@@ -1,0 +1,19 @@
+/* CertPouch brand colors (docs/SPEC/07-brand.md). */
+:root {
+  --md-primary-fg-color: #142d40;
+  --md-primary-fg-color--light: #263746;
+  --md-primary-fg-color--dark: #0d1e2b;
+  --md-accent-fg-color: #39b8a5;
+  --md-text-font: Inter, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --md-code-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #142d40;
+  --md-accent-fg-color: #39b8a5;
+  --md-typeset-a-color: #6fd0c1;
+}
+
+.md-typeset table:not([class]) {
+  font-size: 0.72rem;
+}

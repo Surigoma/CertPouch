@@ -28,6 +28,18 @@ tasks:
     cmds:
       - bash scripts/install_test.sh
 
+  docs:build:
+    desc: Build the GitHub Pages documentation site into website/build/site
+    cmds:
+      - python website/stage.py
+      - mkdocs build --strict -f website/mkdocs.yml
+
+  docs:serve:
+    desc: Preview the documentation site locally (rerun docs:build after editing docs)
+    cmds:
+      - python website/stage.py
+      - mkdocs serve -f website/mkdocs.yml
+
   release:package:
     desc: Package Linux amd64 and arm64 archives and SHA256SUMS
     env:

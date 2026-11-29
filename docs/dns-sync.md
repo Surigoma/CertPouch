@@ -1,5 +1,7 @@
 # NSD向けゾーン生成と適用
 
+[English](dns-sync.en.md)
+
 DNS台帳からNSD向けのゾーンを生成し、検証してから適用する手順です。運用の形に合わせて選んでください。
 
 | 運用 | 使うコマンド | 向いている構成 |
@@ -31,7 +33,6 @@ certpouch pipeline --watch --config /etc/certpouch/server.yaml
 - 起動時に専用ファイルと管理世代を切り替え、`nsd-checkconf`、`nsd-control reconfig`、SOAの照合を実行します。
 - レンジを変える場合は、このリストを変更して同期プロセスを再起動します。
 - すでにNSDで運用中のゾーンを移す場合は、現行のSOAとレコードを確認してから管理世代を初期登録します。
-
 
 > [!WARNING]
 > 専用ファイルのゾーン定義は、既存定義の `notify` と `provide-xfr` を引き継ぎません。セカンダリがある環境で専用ファイルに切り替えると、セカンダリへの通知とゾーン転送が止まります。その場合は既存の `zone:` 定義を残して `zonefile:` だけを `/var/lib/certpouch/nsd-zones/current/<ゾーン名>.zone` に向け、`dns.nsd.include_file` は設定しません。[初期登録](#初期登録)の手順で切り替えます。

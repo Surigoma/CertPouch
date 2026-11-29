@@ -1,5 +1,7 @@
 # 設定仕様
 
+[English](02-configuration.en.md)
+
 運用者が管理する設定YAMLは次の2つとする。
 
 | ファイル | 置く場所 | 役割 |

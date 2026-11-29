@@ -50,6 +50,9 @@ systemd/NSD連携は隔離したLinux環境で検証し、未実行のチェッ�
 
 文書だけの変更ではリンク、実装との整合、検証範囲、差分を確認する。新規・分割したMarkdown文書は話題単位で300行以内に保つ。
 
+- 文書は日本語の `<名前>.md` と英語の `<名前>.en.md` を同じ作業で更新する。`README.md` と `SPEC.md` は英語が原本で、`README.ja.md` と `SPEC.ja.md` が日本語版。詳細は[文書の書き方](docs/SPEC/07-brand.md#文書の書き方)を参照する。
+- 文書を変えたら `task docs:build`（`python website/stage.py` と `mkdocs build --strict -f website/mkdocs.yml`）でリンクとアンカーを確認する。依存は `website/requirements.txt`。
+
 ## 作業報告
 
 変更内容、実行した検証、未実行の理由、残る制約を簡潔に報告する。実装・本番確認・セキュリティレビューの完了状態を区別する。関連する仕様変更も同じ作業で反映する。

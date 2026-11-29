@@ -1,5 +1,7 @@
 # 既存のプライベートCAによる証明書更新
 
+[English](certificate-renewal.en.md)
+
 `cert renew` は、既存CAで未発行の証明書を発行し、期限が近い証明書を更新します。検証済みの新しい世代は、配布ストアに登録します。発行条件は `server.yaml` の `certificates` 節に書きます。
 
 ## 発行対象の選び方
@@ -90,6 +92,7 @@ certpouch cert renew --config /etc/certpouch/server.yaml
 
 > [!WARNING]
 > `pipeline --watch` では、発行の段階で設定ファイルを読めなくても、DNSの同期は続き、unitは `active` のままです。`server.yaml` やunitを変えた後は、`journalctl -u certpouch-pipeline.service` にエラーが出ていないことを確認し、`cert status` で期限を監視してください。
+
 - 既存CA証明書のBasic Constraintsが `critical` でない場合、CertPouch・curl・OpenSSLは受け入れますが、Python 3.14など厳格な検証を既定にした実装は拒否します。そうした利用側がある場合は、CA証明書の拡張を確認してください。
 
 ## 発行と公開の動作
@@ -99,6 +102,7 @@ certpouch cert renew --config /etc/certpouch/server.yaml
 
 > [!IMPORTANT]
 > 既存の証明書から移行する場合は、旧証明書のSANを確認してください。短縮名やIPアドレスがSANに入っていて、利用側がその名前やIPで接続していると、CertPouchの証明書に切り替えた時点で検証に失敗します。
+
 - 信頼チェーンの有効期間を超える発行は拒否します。
 - 新しい世代は、検証に通った後にだけ公開します。
 - 更新を判断した後に別の操作が公開世代を変更した場合は、その世代を上書きせずに失敗を返します。

@@ -1,5 +1,7 @@
 # 発行済み証明書を手動で配布する
 
+[English](manual-distribution.en.md)
+
 既存CAで発行済みの証明書を、既存のDNS台帳を使ってLinuxホスト1台へ配布する手順です。
 
 - 配布サーバーと取得ホストは別のマシンとし、サーバーには `server.yaml`、取得ホストには `client.yaml` を置きます。[設定コマンド](configure.md)
