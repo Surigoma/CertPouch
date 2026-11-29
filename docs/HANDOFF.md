@@ -58,6 +58,7 @@
 - `internal/client` はHTTPSで在庫を取得し、選んだ世代のダウンロードを固定したうえで、チェックサム・フィンガープリント・ローカル証明書ポリシーを検証する。
 - `certpouch pull --dry-run --config PATH` は、許可された在庫と設定済みの配置先を比較し、`install`、`update`、`unchanged` を表示する。[クライアント設定例](../configs/client.example.yaml)
 - Linuxの通常の `pull` は検証済み世代へ切り替え、systemdでの反映に失敗すれば旧世代へ戻す。[配置と手動復旧の手順](client-deployment.md)
+- `pull --bootstrap` は、未配置の証明書だけをサービス操作なしで配置する。Dockerなど、証明書がないと起動できない利用サービスの初回導入に使う。テスト用のコマンドとサーバーでLinux上の動作を確認済み。実際のDocker・Composeとの組み合わせは未確認。[コンテナの初回配置](client-deployment.md#コンテナの初回配置)
 - 異常終了後の次回Pullは、旧世代と復旧記録を確認できれば、サーバーへ接続する前に旧世代を再反映する。旧世代がない場合などは手動復旧が必要。
 - `status --config PATH` は、公開証明書の情報、配置状態、正常なPullで記録した最終同期時刻をローカルから表示する。
 - クライアントの `service.verify_tls` を指定すると、サービスがアクティブ世代の証明書を返すことを、配置後と復旧時に確認できる。[Keycloak向け設定例](client-deployment.md)

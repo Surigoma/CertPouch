@@ -60,6 +60,7 @@ CertPouchは、プライベートDNS、プライベートPKI、Pull型の証明�
 | `certpouch server` | HTTPS配布サーバーを起動 |
 | `certpouch pull` | 証明書の更新を取得して配置 |
 | `certpouch pull --dry-run` | 更新予定を確認 |
+| `certpouch pull --bootstrap` | コンテナやサービスの起動前に初回の証明書を配置 |
 | `certpouch status` | ローカルの証明書と配置状況を確認 |
 
 ### 個別操作と診断

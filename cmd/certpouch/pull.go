@@ -27,11 +27,12 @@ func runPull(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	path := flags.String("config", "", "path to the client YAML configuration")
 	dryRun := flags.Bool("dry-run", false, "preview certificate changes")
+	bootstrap := flags.Bool("bootstrap", false, "deploy only certificates without a current generation, without running service actions")
 	if code, ok := parseFlags(flags, args, stdout, stderr); !ok {
 		return code
 	}
 	if *path == "" || flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "Usage: certpouch pull [--dry-run] --config PATH")
+		fmt.Fprintln(stderr, "Usage: certpouch pull [--dry-run] [--bootstrap] --config PATH")
 		return 2
 	}
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
@@ -42,7 +43,9 @@ func runPull(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		failed[name] = true
 		fmt.Fprintf(stderr, "%s: %v\n", name, err)
 	}
-	if !*dryRun {
+	// Bootstrap never runs service actions, so interrupted transactions are
+	// left to a regular pull, which reapplies the previous generation.
+	if !*dryRun && !*bootstrap {
 		local, err := config.LoadLocalClient(*path)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -95,9 +98,14 @@ func runPull(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			plan, err = client.Plan([]config.Target{target}, inventory, time.Now())
 			if err == nil {
 				item = plan[0]
+				if *bootstrap && item.Action == "update" {
+					item.Action = "present"
+				}
 			} else {
 				targetLogger.Error("pull planning failed", "certificate_name", target.Name, "operation", "pull", "result", "failed", "error_category", "planning")
 			}
+		} else if *bootstrap {
+			item, err = bootstrapTarget(ctx, remote, target, inventory, targetLogger)
 		} else {
 			item, err = applyTarget(ctx, remote, target, inventory, targetLogger)
 		}
@@ -163,18 +171,97 @@ func applyTarget(ctx context.Context, remote *client.Client, target config.Targe
 	return item, fmt.Errorf("selected certificate is missing")
 }
 
-func beginTarget(ctx context.Context, target config.Target) (*deployment.Session, func(context.Context) error, error) {
-	var opts deployment.Options
-	var apply func(context.Context) error
-	var err error
-	if len(target.CommandArgs) != 0 {
-		opts, apply, err = deployment.ConfigureCommand(target.Destination, target.Owner, target.Group,
-			target.CertificateMode, target.PrivateKeyMode, target.CommandArgs, target.CommandTimeout)
-	} else {
-		opts, apply, err = deployment.Configure(target.Destination, target.Owner, target.Group,
-			target.CertificateMode, target.PrivateKeyMode, target.Unit, target.Action)
-		opts.RecoveryTimeout = deployment.SystemdTimeout
+// bootstrapTarget places the first generation before the consuming service
+// exists, such as a container that mounts the destination on its first start.
+// It neither runs the service action nor verifies TLS, and it leaves an
+// existing generation untouched so that regular pulls own every update.
+func bootstrapTarget(ctx context.Context, remote *client.Client, target config.Target, inventory []distribution.Metadata, logger *slog.Logger) (item client.PlannedCertificate, err error) {
+	item.Name = target.Name
+	opts, _, err := targetOptions(target)
+	if err != nil {
+		return item, err
 	}
+	if _, err := os.Lstat(filepath.Join(target.Destination, ".pull-lock")); err == nil {
+		logger.Error("bootstrap failed", "certificate_name", target.Name, "operation", "bootstrap", "result", "failed", "error_category", "recovery")
+		return item, fmt.Errorf("an interrupted deployment is pending; run a regular pull or recover it manually before bootstrapping")
+	} else if !os.IsNotExist(err) {
+		return item, err
+	}
+	session, err := deployment.Begin(opts)
+	if err != nil {
+		logger.Error("bootstrap failed", "certificate_name", target.Name, "operation", "bootstrap", "result", "failed", "error_category", "recovery")
+		return item, err
+	}
+	defer func() { err = errors.Join(err, session.Close()) }()
+	category := "planning"
+	defer func() {
+		if err != nil {
+			logger.Error("bootstrap failed", "certificate_name", target.Name, "operation", "bootstrap", "result", "failed", "error_category", category)
+			err = errors.Join(err, deployment.RecordSyncFailure(target.StateFile, category))
+		}
+	}()
+	now := time.Now()
+	plan, err := client.Plan([]config.Target{target}, inventory, now)
+	if err != nil {
+		return item, err
+	}
+	item = plan[0]
+	switch item.Action {
+	case "update":
+		// Report a broken generation instead of hiding it behind success; a
+		// regular pull replaces it and reapplies the service.
+		_, bundle, _, err := storage.LoadDeployment(target.Destination)
+		if err == nil {
+			_, err = pki.Validate(bundle, target.Policy, now)
+		}
+		if err != nil {
+			return item, fmt.Errorf("existing generation failed local validation; run a regular pull: %w", err)
+		}
+		item.Action = "present"
+		return item, nil
+	case "unchanged", "install":
+	default:
+		return item, fmt.Errorf("unexpected plan action %q", item.Action)
+	}
+	for _, metadata := range inventory {
+		if metadata.Name != target.Name {
+			continue
+		}
+		if item.Action == "install" {
+			category = "download"
+			bundle, err := remote.Fetch(ctx, metadata, target.Policy)
+			if err != nil {
+				return item, err
+			}
+			category = "deployment"
+			if err := session.Install(ctx, metadata.Version, bundle, func(context.Context) error { return nil }); err != nil {
+				return item, err
+			}
+		}
+		category = "state"
+		if err := deployment.RecordSync(target.StateFile, deployment.SyncState{
+			Version: metadata.Version, Fingerprint: metadata.Fingerprint, SyncedAt: time.Now().UTC(),
+		}); err != nil {
+			return item, fmt.Errorf("record successful synchronization: %w", err)
+		}
+		return item, nil
+	}
+	return item, fmt.Errorf("selected certificate is missing")
+}
+
+func targetOptions(target config.Target) (deployment.Options, func(context.Context) error, error) {
+	if len(target.CommandArgs) != 0 {
+		return deployment.ConfigureCommand(target.Destination, target.Owner, target.Group,
+			target.CertificateMode, target.PrivateKeyMode, target.CommandArgs, target.CommandTimeout)
+	}
+	opts, apply, err := deployment.Configure(target.Destination, target.Owner, target.Group,
+		target.CertificateMode, target.PrivateKeyMode, target.Unit, target.Action)
+	opts.RecoveryTimeout = deployment.SystemdTimeout
+	return opts, apply, err
+}
+
+func beginTarget(ctx context.Context, target config.Target) (*deployment.Session, func(context.Context) error, error) {
+	opts, apply, err := targetOptions(target)
 	if err != nil {
 		return nil, nil, err
 	}

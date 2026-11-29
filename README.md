@@ -60,6 +60,7 @@ You manage two YAML files. Each one references the TLS, CA, and token files it n
 | `certpouch server` | Start the HTTPS distribution server |
 | `certpouch pull` | Fetch and deploy certificate updates |
 | `certpouch pull --dry-run` | Preview pending updates |
+| `certpouch pull --bootstrap` | Place first certificates before a container or service starts |
 | `certpouch status` | Inspect local certificates and deployment status |
 
 ### Manual operations and diagnostics

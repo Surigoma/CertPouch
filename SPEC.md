@@ -57,7 +57,7 @@ The CLI lives in `cmd/certpouch`. Internal packages cover YAML configuration, th
 | `certpouch configure client-command` | On the server, prints a `configure client` command line that carries the SHA-256 pin of each trust CA. Prints no credentials. |
 | `certpouch configure server` | Creates a server YAML and publication store from the client hash, TLS files, and existing DNS inventory. |
 | `certpouch server --config PATH` | Loads validated publications and serves the HTTPS API. `--check-config` validates without opening the listener. |
-| `certpouch pull --config PATH` | Compares authorized inventory with local state, then downloads, validates, and deploys updates. `--dry-run` previews without fetching private keys or changing anything. |
+| `certpouch pull --config PATH` | Compares authorized inventory with local state, then downloads, validates, and deploys updates. `--dry-run` previews without fetching private keys or changing anything. `--bootstrap` places only certificates that have no current generation and runs no service action, for consumers such as containers that do not exist yet. |
 | `certpouch status --config PATH` | Reports local deployment and synchronization state without contacting the server. |
 | `certpouch cert publish --config PATH` | Registers a validated leaf certificate, private key, and optional intermediate chain. |
 | `certpouch cert renew --config PATH` | Issues missing certificates and renews expiring ones using the `certificates` section. Supports `--dry-run`. |
