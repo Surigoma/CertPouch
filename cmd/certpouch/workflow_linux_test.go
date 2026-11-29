@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/Surigoma/CertPouch/internal/client"
+	"github.com/Surigoma/CertPouch/internal/config"
 	"github.com/Surigoma/CertPouch/internal/deployment"
 	"github.com/Surigoma/CertPouch/internal/dns"
 	"github.com/Surigoma/CertPouch/internal/pki"
@@ -284,7 +285,18 @@ certificates:
 		t.Helper()
 		ctx, cancel := context.WithCancel(t.Context())
 		result := make(chan int, 1)
-		go func() { result <- run(ctx, []string{"server", "--config", serverConfig}, io.Discard, io.Discard) }()
+		// The configuration keeps the validated one-second minimum; only the
+		// loaded intervals are shortened so each reload converges quickly.
+		fastRefresh := func(cfg *config.Server) {
+			for _, interval := range []*time.Duration{&cfg.PublicationRefresh, &cfg.InventoryRefresh, &cfg.RevocationRefresh} {
+				if *interval != 0 {
+					*interval = 50 * time.Millisecond
+				}
+			}
+		}
+		go func() {
+			result <- runServerWith(ctx, []string{"--config", serverConfig}, io.Discard, io.Discard, fastRefresh)
+		}()
 		stop := func() {
 			t.Helper()
 			cancel()
