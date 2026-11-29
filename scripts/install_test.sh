@@ -21,8 +21,11 @@ if "$prefix/share/certpouch/uninstall.sh" --prefix "$prefix" >/dev/null 2>&1; th
   exit 1
 fi
 [[ -f $prefix/bin/certpouch ]]
+printf 'previous\n' > "$prefix/bin/certpouch.previous"
+: > "$prefix/bin/certpouch.update-lock"
 "$prefix/share/certpouch/uninstall.sh" --prefix "$prefix" --force
 [[ ! -e $prefix/bin/certpouch ]]
+[[ ! -e $prefix/bin/certpouch.previous && ! -e $prefix/bin/certpouch.update-lock ]]
 [[ ! -e $prefix/share/certpouch/install-manifest ]]
 
 unmanaged=$scratch/unmanaged/bin/certpouch
