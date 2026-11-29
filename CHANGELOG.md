@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.5.0](https://github.com/Surigoma/CertPouch/compare/v2.4.0...v2.5.0) (2026-11-29)
+
+
+### Features
+
+* fetch the trust CA by SHA-256 pin during client setup ([7a66632](https://github.com/Surigoma/CertPouch/commit/7a66632b5c8c7c84601c06ad23d2e9d89c39c15e))
+* fetch the trust CA by SHA-256 pin during client setup ([2cf9f55](https://github.com/Surigoma/CertPouch/commit/2cf9f55841c88577fb02edadd802195216f4d6b6))
+* **pull:** add --bootstrap for first certificate placement before the consumer exists ([729fc36](https://github.com/Surigoma/CertPouch/commit/729fc361d751456ed24386252150a62dc823101f))
+* **pull:** add --bootstrap for first placement before the consumer exists ([4301480](https://github.com/Surigoma/CertPouch/commit/4301480118ee009d752d851cc823f7f1cb47b690))
+
 ## [2.4.0](https://github.com/Surigoma/CertPouch/compare/v2.3.0...v2.4.0) (2026-11-29)
 
 
