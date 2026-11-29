@@ -42,10 +42,10 @@ certpouch status --config /etc/certpouch/client.yaml
 nginxなど、すでに別の証明書で動いているサービスをCertPouchの配置先へ切り替える手順です。サービスが `current/` を参照する前に、初回配置が必要です。
 
 1. 現在サービスが配信している証明書の期限とSANを確認し、サービスの設定を退避します。
-2. `service` を外した `client.yaml` で1回Pullし、`current/` を作ります。
+2. `certpouch pull --bootstrap` を実行し、サービスを操作せずに `current/` を作ります。`service` を外した `client.yaml` で1回Pullしても同じです。
 3. サービスの証明書を `current/fullchain.pem`、秘密鍵を `current/private-key.pem` に変えます。nginxでは `ssl_certificate` と `ssl_certificate_key` です。
 4. `nginx -t` などで設定を検証してからreloadし、配信されたリーフが `current/certificate.pem` と一致することを確認します。一致しなければ、退避した設定に戻してreloadします。
-5. `service`（nginxでは `unit: nginx.service`、`action: reload`）と `verify_tls` を含む設定に戻し、定期実行を有効にします。
+5. `service`（nginxでは `unit: nginx.service`、`action: reload`）と `verify_tls` を設定し、定期実行を有効にします。
 
 ```sh
 echo | openssl s_client -connect 127.0.0.1:443 -servername web.example.internal 2>/dev/null \
@@ -110,6 +110,44 @@ command:
 - 個別の証明書ファイルをマウントすると、古い世代を参照し続ける場合があります。
 - Pullの実行ユーザーとコンテナ側のユーザーの読み取り権限を確認してください。
 - Docker Composeでは、`args: ["/usr/bin/docker", "compose", "-f", "/srv/web/compose.yaml", "restart", "web"]` のようにComposeファイルを絶対パスで指定できます。
+
+## コンテナの初回配置
+
+Dockerのコンテナは、マウントした証明書がないと起動できず、コンテナがない間は `docker restart` などの反映コマンドも失敗します。通常のPullでは初回の反映失敗で `current` が除去されるため、初回は `--bootstrap` で配置します。
+
+```sh
+certpouch pull --bootstrap --dry-run --config /etc/certpouch/client.yaml
+certpouch pull --bootstrap --config /etc/certpouch/client.yaml
+docker compose -f /srv/web/compose.yaml up -d
+```
+
+- `current` がない証明書だけを取得・検証して配置します。`service`・`command` とTLS照合は実行しないため、通常の `client.yaml` をそのまま使えます。
+- 配置済みの証明書は変更せず、`unchanged`（同じ世代）または `present`（新しい世代があり、更新は通常のPullで行う）と表示します。何度実行しても既存の配置は変わりません。
+- `.pull-lock` が残っている場合は失敗します。通常のPullで復旧してから再実行してください。
+- コンテナの起動後は、通常のPullのtimerで更新と反映を行います。
+
+**起動前に毎回実行する**
+
+ホストのsystemdでComposeを管理している場合は、起動前の処理に組み込めます。ホストの再構築後も、初回だけ配置してからコンテナを起動できます。
+
+```ini
+[Service]
+ExecStartPre=/usr/local/bin/certpouch pull --bootstrap --config /etc/certpouch/client.yaml
+ExecStart=/usr/bin/docker compose -f /srv/web/compose.yaml up -d
+```
+
+- 配布サーバーに接続できないと `ExecStartPre` が失敗し、配置済みでもコンテナが起動しません。配置済みのホストで起動を止めたくない場合は、`ExecStartPre=-...` として失敗を無視するか、手動で初回配置してください。
+- Pullは管理者権限で実行し、コンテナには配置先ディレクトリ全体を読み取り専用でマウントします。
+
+```yaml
+services:
+  web:
+    volumes:
+      - /etc/certpouch/certificates/web.example.internal:/certs:ro
+    # コンテナ内では /certs/current/fullchain.pem と /certs/current/private-key.pem を参照する
+```
+
+`current` はディレクトリ内の相対symlinkなので、配置先ディレクトリをマウントすればコンテナ内でも解決できます。
 
 ## Keycloakの設定と試験
 
