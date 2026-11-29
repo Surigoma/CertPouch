@@ -1,5 +1,7 @@
 # リリースと運用受け入れ
 
+[English](release-and-acceptance.en.md)
+
 リリース候補の作成と、既存環境へ導入する前に確認する項目をまとめます。
 
 ## リリース候補
@@ -17,7 +19,7 @@
 
 ### 梱包と検証
 
-LinuxまたはGit Bashで次を実行すると、`dist/` にLinux amd64・arm64のtar.gzと `SHA256SUMS` を生成して検証します。アーカイブには、同じコミットのREADME、設定例、systemdユニット例、運用文書、ブランド資産が入ります。
+LinuxまたはGit Bashで次を実行すると、`dist/` にLinux amd64・arm64のtar.gzと `SHA256SUMS` を生成して検証します。アーカイブには、同じコミットのREADME、全体仕様（SPEC.md、SPEC.ja.md）、設定例、systemdユニット例、運用文書、ブランド資産が入ります。
 
 ```sh
 task release:package RELEASE_VERSION=v0.2.1
@@ -36,12 +38,13 @@ task release:verify RELEASE_VERSION=v0.2.1
 
 | ワークフロー | 動作 |
 | --- | --- |
-| `Verify` | mainへのpushとPull Requestで、`task verify` と `task test:installer` を実行します |
-| `Release` | Taskfileがあるタグでは梱包・検証タスクを使います。それより前のタグを再梱包するときは、そのタグのスクリプトを使います |
+| `Verify` | Pull Requestと手動実行で、`task verify` と `task test:installer` を実行します。mainの保護ルールがPR上の最新の成功を要求するため、マージ後には再実行しません |
+| `Release` | mainへのpushでRelease Pleaseを動かし、リリース時は検証、`govulncheck`、梱包、添付、公開を行います。Taskfileがあるタグでは梱包・検証タスクを使い、それより前のタグを再梱包するときはそのタグのスクリプトを使います |
+| `Docs` | 文書の変更を含むPull Requestでサイトをビルドしてリンクを検証し、mainへのpushでGitHub Pagesへ公開します。[文書サイト](#文書サイト) |
 
 リリースの流れ:
 
-1. mainへのpushを受けて、Release PleaseがConventional CommitsからバージョンとCHANGELOGを更新するリリースPRを作成します。初回の候補は `v0.1.0` です。
+1. mainへのpushを受けて、Release PleaseがConventional CommitsからバージョンとCHANGELOGを更新するリリースPRを作成します。
 2. リリースPRをマージすると、Release PleaseがタグとGitHub Releaseの下書きを作成します。同じワークフローがタグのコミットを検証・梱包し、2種類のアーカイブと `SHA256SUMS` を下書きに添付します。
 3. 検証と添付が成功し、配布物3点がそろった時点で、ワークフローが安定版を公開します。公開前に処理が失敗した場合は、下書きが残ります。
 
@@ -50,12 +53,25 @@ task release:verify RELEASE_VERSION=v0.2.1
 **手動実行**
 
 - `release_tag` を空にすると、ワークフローの成果物だけを生成します。
-- 既存の下書きのタグ（例 `v0.1.0`）を入力すると、そのコミットから作り直した成果物を下書きに添付できます。手動で再梱包した下書きは、成果物を確認してから公開します。
+- 既存の下書きのタグ（例 `v2.5.0`）を入力すると、そのコミットから作り直した成果物を下書きに添付できます。手動で再梱包した下書きは、成果物を確認してから公開します。
 
 **リポジトリの設定**
 
 - リリースPRを作成するには、Settings → Actions → General で **Allow GitHub Actions to create and approve pull requests** を有効にします。
 - 組み込みの `GITHUB_TOKEN` を使うため、リリースPRで必須チェックが待機する場合は、GitHub上で実行を承認するか、リポジトリのCI運用に合わせて起動方法を設定します。[Release Pleaseの権限とCI](https://github.com/googleapis/release-please-action#github-credentials)
+
+### 文書サイト
+
+`README.md`・`SPEC.md` とその日本語版、`docs/` から、日英の文書サイトをMkDocs（Material）で生成し、GitHub Pagesで公開します。日本語の `*.md` が既定、英語版は同じ場所の `*.en.md` です。
+
+```sh
+python -m pip install -r website/requirements.txt
+task docs:build
+```
+
+- `website/stage.py` が文書を `website/build/src` へ写し、READMEをトップページにし、サイト外のファイル（設定例、systemd unitなど）へのリンクをGitHubに向けます。
+- `mkdocs build --strict` は、存在しない文書やアンカーへのリンクがあると失敗します。
+- 初回だけ、Settings → Pages の **Build and deployment** で Source を **GitHub Actions** にします。
 
 ## DNSとSheets
 

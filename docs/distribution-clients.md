@@ -1,5 +1,7 @@
 # 配布クライアントと認証方式
 
+[English](distribution-clients.en.md)
+
 `server.yaml` の `distribution.clients` に取得を許すクライアントを登録し、`distribution.auth` で認証方式を選ぶ手順です。どの方式でも、配布APIはHTTPSだけで提供し、クライアントは配布サーバーの証明書を `server.ca_file` で検証します。
 
 ## 認証方式を選ぶ

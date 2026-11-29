@@ -1,5 +1,7 @@
 # 対象範囲・アーキテクチャ
 
+[English](01-scope-architecture.en.md)
+
 ## 対象範囲
 
 CertPouchはGo製の単一バイナリで、次を提供する。

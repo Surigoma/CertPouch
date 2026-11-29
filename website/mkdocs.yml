@@ -1,0 +1,135 @@
+# Documentation site for GitHub Pages.
+# Build: python website/stage.py && mkdocs build --strict -f website/mkdocs.yml
+site_name: CertPouch
+site_description: Private certificates, delivered simply.
+site_url: https://surigoma.github.io/CertPouch/
+repo_url: https://github.com/Surigoma/CertPouch
+repo_name: Surigoma/CertPouch
+# Pages are staged from the repository, so edit links would point to the copy.
+edit_uri: ""
+copyright: CertPouch is released under the MIT License and provided as is, without warranty. Use it at your own risk.
+
+docs_dir: build/src
+site_dir: build/site
+
+theme:
+  name: material
+  language: ja
+  logo: assets/icon.svg
+  favicon: assets/icon.svg
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.highlight
+    - content.code.copy
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # Keep non-ASCII headings in anchors, as GitHub does.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+plugins:
+  - search
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: ja
+          default: true
+          name: 日本語
+          build: true
+        - locale: en
+          name: English
+          build: true
+          nav_translations:
+            ホーム: Home
+            はじめに: Getting started
+            配布サーバーと認可: Distribution and authorization
+            取得ホストへの配置: Client deployment
+            DNSとSheets: DNS and Sheets
+            証明書の発行と更新: Certificate issuance
+            リリースと運用: Releases and operations
+            仕様: Specifications
+
+nav:
+  - ホーム: index.md
+  - はじめに:
+      - docs/quickstart.md
+      - docs/manual-distribution.md
+      - docs/linux-installation.md
+      - docs/configure.md
+      - docs/user-flows.md
+  - 配布サーバーと認可:
+      - docs/server-publication.md
+      - docs/distribution-clients.md
+      - docs/dns-inventory.md
+      - docs/mtls.md
+      - docs/client-revocation.md
+  - 取得ホストへの配置:
+      - docs/client-deployment.md
+      - docs/proxmox-deployment.md
+  - DNSとSheets:
+      - docs/sheets-fetch.md
+      - docs/dns-sync.md
+  - 証明書の発行と更新:
+      - docs/certificate-renewal.md
+  - リリースと運用:
+      - docs/release-and-acceptance.md
+      - docs/HANDOFF.md
+      - CHANGELOG.md
+  - 仕様:
+      - SPEC.md
+      - docs/SPEC/README.md
+      - docs/SPEC/01-scope-architecture.md
+      - docs/SPEC/02-configuration.md
+      - docs/SPEC/03-distribution-api.md
+      - docs/SPEC/04-certificate-deployment.md
+      - docs/SPEC/05-dns-pki.md
+      - docs/SPEC/06-verification-operations.md
+      - docs/SPEC/07-brand.md
+      - docs/SPEC/08-inventory-workflow.md
+      - docs/SPEC/09-admin-view.md

@@ -1,5 +1,7 @@
 # 利用シーン別の操作例
 
+[English](user-flows.en.md)
+
 Linux上で `example.internal` を管理し、`web01.example.internal` の証明書を1台に配る例です。
 
 - サーバーの設定: `/etc/certpouch/server.yaml`

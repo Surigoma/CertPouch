@@ -1,5 +1,7 @@
 # CertPouch 実装引き継ぎ
 
+[English](HANDOFF.en.md)
+
 ## 着手前に
 
 - `git status --short` で現在の状態を確認する。
@@ -75,9 +77,10 @@
   - `configure dns` はserialを書かない。serialのない `--dry-run` はserial 1で表示する。
 - `dns fetch` はGoのOAuth2ライブラリでサービスアカウントを認証し、公式Sheetsクライアントで台帳を取得する。全範囲と内容の検証に通った場合だけキャッシュを置き換える。[取得設定と定期実行](sheets-fetch.md)
 
-### リリース
+### リリースと文書
 
 - Release PleaseがリリースPRを管理する。マージ後にタグと下書きを作成し、検証済みのLinux amd64・arm64パッケージを添付する。[リリース手順](release-and-acceptance.md)
+- 文書は日本語と英語（`*.en.md`）で管理し、`Docs` ワークフローがMkDocsでGitHub Pagesへ公開する。[文書サイト](release-and-acceptance.md#文書サイト)
 
 ## 検証済みの範囲
 

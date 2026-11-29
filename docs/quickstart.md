@@ -1,5 +1,7 @@
 # QuickStart
 
+[English](quickstart.en.md)
+
 目的に合わせて、どちらかの手順から始めてください。
 
 | 手順 | 向いている場面 |

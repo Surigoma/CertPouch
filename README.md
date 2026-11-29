@@ -11,7 +11,7 @@
 
 CertPouch is a self-hosted tool for private DNS, private PKI, and pull-based certificate distribution. It is a single Go binary that works with your existing private CA.
 
-> **Project status:** Certificate distribution, NSD zone management, and renewal with an existing private CA are implemented. Deployment targets Linux with systemd. Before you switch an existing environment over, run the checks in the [release and acceptance guide (Japanese)](docs/release-and-acceptance.md).
+> **Project status:** Certificate distribution, NSD zone management, and renewal with an existing private CA are implemented. Deployment targets Linux with systemd. Before you switch an existing environment over, run the checks in the [release and acceptance guide](docs/release-and-acceptance.en.md).
 
 ## How it works
 
@@ -20,12 +20,12 @@ CertPouch is a self-hosted tool for private DNS, private PKI, and pull-based cer
 3. The pull client validates each bundle, switches to the new version, and rolls back if the service action fails.
 4. The server picks up newly published generations without a restart.
 
-See [DNS inventory configuration](docs/dns-inventory.md) and [server publication](docs/server-publication.md).
+See [DNS inventory configuration](docs/dns-inventory.en.md) and [server publication](docs/server-publication.en.md).
 
 ## Getting started
 
-1. Install the binary. Linux releases include scripts that install or remove it while keeping operational data. See [Linux installation and removal](docs/linux-installation.md).
-2. Choose automated Sheets synchronization or manual distribution of an existing certificate. Follow the configuration steps for your chosen workflow in the [first deployment walkthrough (Japanese)](docs/quickstart.md).
+1. Install the binary. Linux releases include scripts that install or remove it while keeping operational data. See [Linux installation and removal](docs/linux-installation.en.md).
+2. Choose automated Sheets synchronization or manual distribution of an existing certificate. Follow the configuration steps for your chosen workflow in the [first deployment walkthrough](docs/quickstart.en.md).
 
 ### Configuration files
 
@@ -36,16 +36,16 @@ You manage two YAML files. Each one references the TLS, CA, and token files it n
 | `server.yaml` | Server | `server`, `pipeline`, `dns ...`, `cert ...` | [server.example.yaml](configs/server.example.yaml) |
 | `client.yaml` | Each receiving host | `pull`, `status` | [client.example.yaml](configs/client.example.yaml) |
 
-`server.yaml` holds the distribution, Google Sheets, DNS generation, and CA renewal settings. Credentials, certificates, and the optional runtime revocation list stay in separate protected files. See [Sheets refresh](docs/sheets-fetch.md), [DNS generation](docs/dns-sync.md), [certificate renewal](docs/certificate-renewal.md), and [client revocation](docs/client-revocation.md).
+`server.yaml` holds the distribution, Google Sheets, DNS generation, and CA renewal settings. Credentials, certificates, and the optional runtime revocation list stay in separate protected files. See [Sheets refresh](docs/sheets-fetch.en.md), [DNS generation](docs/dns-sync.en.md), [certificate renewal](docs/certificate-renewal.en.md), and [client revocation](docs/client-revocation.en.md).
 
 ## Features
 
 | Feature | Guides |
 | --- | --- |
-| Publish existing certificates and deploy them over HTTPS with per-client authentication, per-certificate source IP control, and rollback | [Server setup](docs/server-publication.md) · [Client deployment](docs/client-deployment.md) |
-| Generate NSD forward and IPv4 reverse zones from the inventory, review the differences, and apply validated snapshots | [DNS deployment](docs/dns-sync.md) |
-| Issue and renew certificates with an existing private CA, optionally on a systemd timer | [Certificate renewal](docs/certificate-renewal.md) |
-| Require mutual TLS and reload client revocations at runtime | [Mutual TLS](docs/mtls.md) · [Client revocation](docs/client-revocation.md) |
+| Publish existing certificates and deploy them over HTTPS with per-client authentication, per-certificate source IP control, and rollback | [Server setup](docs/server-publication.en.md) · [Client deployment](docs/client-deployment.en.md) |
+| Generate NSD forward and IPv4 reverse zones from the inventory, review the differences, and apply validated snapshots | [DNS deployment](docs/dns-sync.en.md) |
+| Issue and renew certificates with an existing private CA, optionally on a systemd timer | [Certificate renewal](docs/certificate-renewal.en.md) |
+| Require mutual TLS and reload client revocations at runtime | [Mutual TLS](docs/mtls.en.md) · [Client revocation](docs/client-revocation.en.md) |
 
 ## CLI
 
@@ -75,13 +75,20 @@ You manage two YAML files. Each one references the TLS, CA, and token files it n
 | `certpouch dns diff` | Compare a candidate with the active or baseline snapshot |
 | `certpouch dns apply` | Activate a validated snapshot on a managed NSD server |
 
-Automated operation needs only `server.yaml`. See [DNS zone generation and activation](docs/dns-sync.md), [publishing certificates](docs/server-publication.md), and [certificate renewal](docs/certificate-renewal.md).
+Automated operation needs only `server.yaml`. See [DNS zone generation and activation](docs/dns-sync.en.md), [publishing certificates](docs/server-publication.en.md), and [certificate renewal](docs/certificate-renewal.en.md).
+
+## Disclaimer
+
+CertPouch is provided **as is, without warranty of any kind**, and you use it **at your own risk**. It manages DNS records, private keys, and certificates, and restarts services, so a misconfiguration or a bug can cause outages, certificate errors, or exposure of key material. The authors and contributors accept no liability for any damage, data loss, downtime, or security incident that results from using it, as stated in the [MIT License](LICENSE).
+
+Before you use it in production, test it in an isolated environment, keep backups of your zones, keys, and service configuration, and follow the [release and acceptance guide](docs/release-and-acceptance.en.md).
 
 ## Documentation and license
 
+- [Documentation site](https://surigoma.github.io/CertPouch/en/) (also available in [Japanese](https://surigoma.github.io/CertPouch/))
 - [Current implementation specification](SPEC.md)
-- [Detailed specifications (Japanese)](docs/SPEC/README.md)
-- [Build, test, and package with Task (Japanese)](docs/release-and-acceptance.md#リリース候補)
-- [DNS inventory example (Japanese)](docs/dns-inventory.md#台帳の記入例)
-- [Mutual TLS configuration (Japanese)](docs/mtls.md)
+- [Detailed specifications](docs/SPEC/README.en.md)
+- [Build, test, and package with Task](docs/release-and-acceptance.en.md#release-candidates)
+- [DNS inventory example](docs/dns-inventory.en.md#inventory-example)
+- [Mutual TLS configuration](docs/mtls.en.md)
 - [MIT License](LICENSE)

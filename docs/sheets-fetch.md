@@ -1,5 +1,7 @@
 # Google SheetsからのDNS台帳取得
 
+[English](sheets-fetch.en.md)
+
 `certpouch dns fetch` は、Google Sheets APIから既存形式のDNS台帳を読み取り、JSONのスナップショットを更新します。
 
 - 認証は `golang.org/x/oauth2/google`、範囲の取得は `google.golang.org/api/sheets/v4` で行います。[公式Sheetsクライアント](https://pkg.go.dev/google.golang.org/api/sheets/v4)
