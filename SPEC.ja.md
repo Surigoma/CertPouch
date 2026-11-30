@@ -32,11 +32,10 @@ DNSの反映に成功した後で証明書の発行に失敗した場合は、�
 
 [目標仕様の詳細](docs/SPEC/08-inventory-workflow.md)を参照する。
 
-### 現行実装との差
+### 現行の自動同期
 
-- `pipeline --watch` が定期同期を提供する。起動時のゾーン登録は、専用のNSD includeで利用できる。
-- [サーバー設定例](configs/server.example.yaml)がv2の構成を示す。
-- 台帳キャッシュはDNSの確認後に更新される。配布側は設定した読み直し間隔で変更を反映する。
+- Linuxでは `pipeline --once` で1回、`pipeline --watch` で定期的に同期する。専用のNSD includeを使うと起動時にゾーンを登録できる。Webhookによる起動は将来の拡張とする。
+- 自動同期では、DNS反映の確認後に台帳キャッシュを更新する。配布側は、設定した間隔で台帳と公開世代の変更を反映する。[サーバー設定例](configs/server.example.yaml)を参照する。
 
 ## 構成要素とデータの流れ
 
@@ -60,18 +59,20 @@ CLIは `cmd/certpouch` にある。内部パッケージは、YAML設定、HTTPS
 | `certpouch configure client` | Linux上の新しい出力ディレクトリに、クライアントYAML、ランダムなトークン、トークンのSHA-256ハッシュ、配置先ディレクトリを作成する。`--ca-sha256` を付けると、サーバーから信頼CAを取得し、固定値と一致する証明書だけを残す |
 | `certpouch configure client-command` | サーバーで、各信頼CAのSHA-256固定値を含む `configure client` のコマンド行を表示する。資格情報は表示しない |
 | `certpouch configure server` | クライアントのハッシュ、TLSファイル、既存のDNS台帳から、サーバーYAMLと公開ストアを作成する |
-| `certpouch server --config PATH` | 検証済みの公開世代を読み込み、HTTPS APIを提供する。`--check-config` は待ち受けを開かずに検証する |
+| `certpouch server --config PATH` | 検証済みの公開世代を読み込み、HTTPS APIを提供する。任意の `admin` 節で別の閲覧専用リスナーを有効にする。`--check-config` は待ち受けを開かずに検証する |
 | `certpouch pull --config PATH` | 認可された在庫とローカルの状態を比較し、更新をダウンロード・検証・配置する。`--dry-run` は秘密鍵を取得せず、何も変更せずに予定を表示する。`--bootstrap` は現行世代のない証明書だけを配置し、サービス操作を行わない。まだ存在しないコンテナなどの利用側に使う |
 | `certpouch status --config PATH` | サーバーに接続せず、ローカルの配置状態と同期状態を表示する |
 | `certpouch cert publish --config PATH` | 検証済みのリーフ証明書、秘密鍵、任意の中間チェーンを登録する |
 | `certpouch cert renew --config PATH` | `certificates` 節を使い、未発行の証明書を発行し、期限の近い証明書を更新する。`--dry-run` に対応する |
 | `certpouch cert status --config PATH` | 公開済みのリーフ証明書と期限を確認する |
 | `certpouch dns fetch --config PATH` | Sheetsのキャッシュを取得・検証する。`--status` はローカルのキャッシュの状態を読む |
+| `certpouch pipeline --config PATH --once` / `--watch` | Sheets取得、DNS反映の確認、キャッシュ更新、証明書の発行・更新を1回または定期的に実行する |
+| `certpouch pipeline --config PATH --check` | 変更を適用せず、同期に必要なローカルの設定とコマンドを確認する |
 | `certpouch pipeline --config PATH` | Sheetsのキャッシュを更新し、検証済みのDNS候補のパスを表示する |
 | `certpouch pipeline --config PATH --apply CANDIDATE` | 選んだ候補を、初期登録済みのNSDへ適用する |
 | `certpouch dns sync --config PATH` | `--dry-run` でプレビューを表示し、`--stage-dir` でNSD検証済みの候補を作成する |
 | `certpouch dns diff --candidate PATH` | 候補を、管理下の `--zone-dir`、またはステージ済みの `--baseline` と比較する |
-| `certpouch dns apply --candidate PATH --zone-dir PATH` | `--initialize` で管理スナップショットを初期登録する。それ以外ではNSDを更新し、配信中のSOA serialを確認する |
+| `certpouch dns apply --candidate PATH --zone-dir PATH` | `--initialize` で管理スナップショットを初期登録する。既存の管理世代を更新する場合は `--nsd-config PATH` を指定し、NSDへの反映と配信中のSOA serialを確認する |
 
 - 全フラグは `certpouch help <command>` または `--help` で確認する。要求されたヘルプは標準出力に出す。
 - 設定のパスは常に明示する。
@@ -81,7 +82,7 @@ CLIは `cmd/certpouch` にある。内部パッケージは、YAML設定、HTTPS
 
 ## 設定と認可
 
-サーバーでは `server.yaml`、各受け取り側ホストでは `client.yaml` を使う。`server.yaml` は4つの節からなる。
+サーバーでは `server.yaml`、各受け取り側ホストでは `client.yaml` を使う。`server.yaml` の設定項目を節ごとに示す。
 
 | 節 | 内容 |
 | --- | --- |
@@ -89,11 +90,12 @@ CLIは `cmd/certpouch` にある。内部パッケージは、YAML設定、HTTPS
 | `dns` | ゾーンと管理するNSD |
 | `certificates` | 既存CA、ストア、発行する名前 |
 | `distribution` | HTTPS APIとクライアント |
+| `admin` | 任意。別のHTTPSリスナーで提供する閲覧専用のドメイン一覧 |
 
-- `certificates.targets` がなければ、台帳上のすべての名前を発行する。指定した場合は、列挙した名前だけを配布する。
+- 発行を設定し、`certificates.targets` を省略すると、台帳のホスト名と別名がそれぞれ発行対象になる。`targets` を指定した場合は、列挙した名前だけが配布対象になる。
 - `server`、`storage`、`dns_inventory`、`pipeline` などCertPouch v1のトップレベルキーは拒否し、エラーで移行先のv2キーを示す。
 - YAMLの読み込みでは、未知のキーと重複キーを拒否する。
-- この2ファイルの外に置くのは、任意の実行時失効リストだけである。
+- 資格情報、証明書、秘密鍵、任意の実行時失効リストは、別ファイルとして設定から参照する。
 
 [設定ガイド](docs/configure.md)、[サーバーYAMLの例](configs/server.example.yaml)、[クライアントYAMLの例](configs/client.example.yaml)を参照する。
 
@@ -102,7 +104,7 @@ CLIは `cmd/certpouch` にある。内部パッケージは、YAML設定、HTTPS
 - `distribution.auth` が既定の認証方式を決め、`distribution.clients[].auth` で上書きできる。受け取り側ホストは対応する `client.auth` を選ぶ。方式は `token`（既定）、`mtls`、`ip`。
 - トークン方式では、受け取り側ホストがトークンを持ち、`client.token_file` から読む。
 - サーバーは `distribution.clients[].token_hash_file` からSHA-256のダイジェストだけを読み、定数時間で比較する。
-- DNS台帳モードでは、TCPの接続元IPを、証明書の論理名と、クライアントごとの証明書の例外設定に照らして確認する。
+- DNS台帳モードでは、証明書の論理名に対応する台帳IPと直接の接続元IPの一致が既定の取得条件である。クライアントごとの例外も指定できる。トークンとmTLSでは、名前の許可リスト、両条件の併用、追加制限なしも選択できる。
 - 静的モードでは、IP/CIDRの許可リストと証明書の割り当てを使う。
 - 転送ヘッダーは無視する。
 - TLSクライアントCAを設定すると、すべての接続に検証済みのクライアント証明書が必要になる。トークン方式ではBearerトークンも確認し、mTLS方式では証明書のフィンガープリントだけで識別する。
@@ -123,7 +125,7 @@ CLIは `cmd/certpouch` にある。内部パッケージは、YAML設定、HTTPS
 | `GET /api/v1/certificates/{name}/download?version={version}` | 要求した世代と、各成果物のハッシュを返す |
 
 - TLS 1.2以上を必須とする。クライアントは、設定したTLS用CAでサーバー名を検証する。
-- 要求にはクライアントIDを付ける。Bearerトークンを送るのはトークン方式だけである。
+- 配布の要求にはクライアントIDを付ける。台帳IP一致で未登録ホストの取得を許可する構成では省略できる。Bearerトークンを送るのはトークン方式だけである。
 - 応答はJSON。リーフ、チェーン、秘密鍵は別々の成果物とする。
 - ログには、秘密情報を含めずに配布の結果を記録する。
 
@@ -151,7 +153,7 @@ CLIは `cmd/certpouch` にある。内部パッケージは、YAML設定、HTTPS
 3. 適用コマンドは、候補と切り戻し用の世代を検証し、配信中のserialを確認し、スナップショットのリンクを原子的に切り替え、影響するゾーンをreloadし、ループバックのTCPで新しいserialを確認する。
 4. 反映に失敗した場合は、可能であれば旧レコードをより新しいserialで復元する。
 
-管理するゾーンの増減はNSD側で別途設定する。[DNSとプライベートPKI](docs/SPEC/05-dns-pki.md)と[NSDの手順](docs/dns-sync.md)を参照する。
+専用のNSD includeを使う場合、起動時にpipelineがゾーン構成を準備する。既存のゾーン定義を使う場合、ゾーンの増減はNSDで設定する。[DNSとプライベートPKI](docs/SPEC/05-dns-pki.md)と[NSDの手順](docs/dns-sync.md)を参照する。
 
 ## 検証・リリース・ブランド
 

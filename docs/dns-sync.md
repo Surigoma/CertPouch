@@ -12,7 +12,7 @@ DNS台帳からNSD向けのゾーンを生成し、検証してから適用す�
 
 ## Sheetsからの自動運用
 
-NSDへの初期登録が済んだ環境では、次のコマンドで取得・反映・発行を定期実行できます。
+発行設定を用意し、下記の専用NSD includeを準備します。既存のゾーン定義を使う場合は[初期登録](#初期登録)を済ませます。その後、次のコマンドで定期同期を始めます。
 
 ```sh
 certpouch pipeline --watch --config /etc/certpouch/server.yaml
@@ -21,6 +21,8 @@ certpouch pipeline --watch --config /etc/certpouch/server.yaml
 1. Sheetsから台帳を取得します。間隔は `inventory.poll_interval`（既定 `3m`）で、失敗時は待ち時間を延ばします。
 2. NSDに反映し、SOAを確認してから台帳キャッシュを更新します。
 3. 証明書の発行・更新を実行します。発行が失敗しても、配信中のDNSは維持されます。
+
+1回だけ同期するには、同じ設定で `pipeline --once` を使います。DNSだけを運用する場合は、下記の手動手順を使います。
 
 ### 起動時のゾーン準備
 
@@ -38,7 +40,7 @@ certpouch pipeline --watch --config /etc/certpouch/server.yaml
 > 専用ファイルのゾーン定義は、既存定義の `notify` と `provide-xfr` を引き継ぎません。セカンダリがある環境で専用ファイルに切り替えると、セカンダリへの通知とゾーン転送が止まります。その場合は既存の `zone:` 定義を残して `zonefile:` だけを `/var/lib/certpouch/nsd-zones/current/<ゾーン名>.zone` に向け、`dns.nsd.include_file` は設定しません。[初期登録](#初期登録)の手順で切り替えます。
 
 - `dns.nsd.dns_address` には権威NSDのアドレスとポートを指定します。同じホストの53番でリゾルバーが動いている場合に53番を指定すると、SOAの照合が成り立ちません。
-- 同期プロセスは、NSDが管理世代を配信していることを確認してから起動します。
+- 既存のゾーン定義を使う場合は、NSDが初期登録済みの管理世代を配信していることを確認してから同期プロセスを起動します。
 - 切り戻しにも失敗した場合は、管理ディレクトリの `.dns-apply-lock/startup-recovery` を確認します。
 
 ### 常駐させる
@@ -60,7 +62,7 @@ certpouch dns fetch --status --config /etc/certpouch/server.yaml
 
 ## 手動で反映する
 
-この流れは内部で `dns fetch` を使うため、`certificates.targets` を省略して台帳上のすべての名前を発行する構成では使えません。その構成では `pipeline --once` または `--watch` を使います。
+候補の生成には `dns fetch` を使い、差分確認やNSD反映より先にキャッシュを更新します。配布サーバーは、NSDが旧レコードを配信している間にも新しいキャッシュを取得条件に反映できます。台帳上の全名を発行する場合は、NSD反映の確認後にキャッシュを更新する `pipeline --once` または `pipeline --watch` を使います。
 
 ```sh
 certpouch pipeline --config /etc/certpouch/server.yaml
@@ -100,7 +102,8 @@ certpouch dns sync --config /etc/certpouch/server.yaml --serial 2026112801 \
 - 台帳のIPv4からAレコードと、アドレスごとの/24逆引きゾーンのPTRレコードを生成します。同じIPの別名も、それぞれPTRの候補になります。
 - 生成器はIPv6のAAAAも扱いますが、現在のキャッシュ形式はIPv4のみで、IPv6逆引きは未対応です。
 - `dns.zones.reverse_zones` に管理するIPv4逆引きゾーン名（例 `reverse_zones: ["2.0.192.in-addr.arpa"]`）を指定すると、PTRが0件でもそのゾーンを候補に残します。指定外のIPv4逆引きゾーンが必要な台帳は、候補の生成に失敗します。
-- 空の台帳、ゾーン外のホスト名、アドレスのないゾーン内ネームサーバーはエラーになります。
+- 単独の `dns sync` は空の台帳を拒否します。`dns.zones.reverse_zones` を明示した自動同期では、空の台帳を反映し、設定済みのゾーンと固定レコードを残せます。
+- ゾーン外のホスト名や、ゾーン内でアドレスを持たないネームサーバーはエラーになります。
 
 ### serialの指定
 

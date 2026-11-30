@@ -5,7 +5,7 @@
 With mutual TLS (mTLS) enabled, the distribution server verifies a client certificate when the HTTPS connection is established.
 
 - The API compares the SHA-256 fingerprint of the verified leaf certificate with the client ID's configuration.
-- With the default `auth: token`, token authentication still applies. To use mTLS alone, set `distribution.auth: mtls` or `distribution.clients[].auth: mtls` and omit the corresponding `token_hash_file`. Either way, per-certificate source authorization applies. For a comparison of modes and the client keys, see [distribution clients and authentication](distribution-clients.en.md).
+- With the default `auth: token`, token authentication still applies. To use mTLS alone, set `distribution.auth: mtls` or `distribution.clients[].auth: mtls` and omit the corresponding `token_hash_file`. Both modes apply the retrieval rules configured for the client. For a comparison of modes and the client keys, see [distribution clients and authentication](distribution-clients.en.md).
 
 ## Server configuration
 

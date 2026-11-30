@@ -11,7 +11,7 @@
 | サーバー | `server.yaml` 1つ | [サーバー設定例](../configs/server.example.yaml)と同じv2形式。`configure dns` と `configure server` もこの形式で出力します |
 | クライアント | `client.yaml` | [client.yaml の例](../configs/client.example.yaml) |
 
-`server.yaml` の4つの節:
+`server.yaml` の設定項目を節ごとに示します。
 
 | 節 | 内容 |
 | --- | --- |
@@ -19,6 +19,7 @@
 | `dns` | 管理ゾーンとNSD |
 | `certificates` | 既存CAと、発行・配布する名前 |
 | `distribution` | HTTPS配布と取得制限 |
+| `admin` | 任意。別のHTTPSリスナーで提供する閲覧専用のドメイン一覧 |
 
 項目の一覧は[設定仕様](SPEC/02-configuration.md)を参照してください。
 
@@ -80,11 +81,11 @@ certpouch configure dns \
 
 生成物はサーバー側の `server.yaml` だけです。Sheetsの3項目を指定した場合は、同じファイルに `inventory.sheets` も入ります。取得元、キャッシュ、ゾーン生成条件を1つのファイルで管理するため、二重に更新する必要はありません。
 
-キャッシュの親ディレクトリを作成し、サービスアカウントJSONを取得ユーザーだけが読めるようにしてから、同じ `server.yaml` を両方のコマンドに渡します。
+キャッシュの親ディレクトリを作成し、サービスアカウントJSONを取得ユーザーだけが読めるようにしてから、生成した `server.yaml` を両方のコマンドに渡します。上のフラグの例では `/etc/certpouch-dns/server.yaml` に生成します。
 
 ```sh
-certpouch dns fetch --config /etc/certpouch/server.yaml
-certpouch dns sync --config /etc/certpouch/server.yaml --dry-run
+certpouch dns fetch --config /etc/certpouch-dns/server.yaml
+certpouch dns sync --config /etc/certpouch-dns/server.yaml --dry-run
 ```
 
 - `--dry-run` は正引き・逆引きの候補を表示します。
@@ -108,7 +109,7 @@ certpouch configure client --help
 certpouch configure client-command --help
 ```
 
-`configure client-command` は配布サーバーで実行し、CAのSHA-256固定値を含む `configure client` のコマンドを表示します。取得ホストでそのコマンドを実行すると、CAを配布サーバーから取得し、発行者は配布されたチェーンから取ります。CAファイルを取得ホストへ配る必要はありません。サーバーに `distribution.ca_endpoint: true` が必要です。[手動配布の手順2](manual-distribution.md#2-configure-で初期設定を作る)
+配布サーバーが `distribution.ca_endpoint: true` で稼働している場合、`configure client-command` で、CAのSHA-256固定値を含むセットアップ用コマンドを表示できます。取得ホストはこのコマンドで信頼CAを取得し、配布されたチェーンから発行者を確認するように設定します。配布サーバーのHTTPS証明書が別のCAを使う場合は、そのCAを `--server-ca` で指定します。`distribution.tls.client_ca` でクライアント証明書を必須にしている場合は、取得ホストへCAファイルを別途配置し、相互TLSを設定します。[CAを取得してクライアントを追加する](manual-distribution.md#caを取得してクライアントを追加する)
 
 名前と発行者の設定:
 

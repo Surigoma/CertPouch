@@ -12,7 +12,7 @@ This guide generates NSD zones from the DNS inventory, validates them, and appli
 
 ## Automated operation from Sheets
 
-Once the initial NSD registration is done, this command fetches, activates, and issues periodically:
+Configure issuance and prepare the dedicated NSD include below, or complete the [initial registration](#initial-registration) when retaining existing zone definitions. Then run the periodic synchronization:
 
 ```sh
 certpouch pipeline --watch --config /etc/certpouch/server.yaml
@@ -21,6 +21,8 @@ certpouch pipeline --watch --config /etc/certpouch/server.yaml
 1. Fetches the inventory from Sheets every `inventory.poll_interval` (default `3m`), backing off after failures.
 2. Activates the zones in NSD, confirms the SOA, and then updates the inventory cache.
 3. Issues and renews certificates. If issuance fails, the DNS being served stays.
+
+Use `pipeline --once` with the same configuration to run a single synchronization. For DNS-only operation, use the manual workflow below.
 
 ### Preparing zones at startup
 
@@ -38,7 +40,7 @@ Use the [configuration example](../configs/server.example.yaml).
 > Zone definitions in the dedicated file do not carry over `notify` and `provide-xfr` from existing definitions. Switching to the dedicated file in an environment with secondaries stops notifications and zone transfers to them. In that case, keep the existing `zone:` definitions, point only `zonefile:` at `/var/lib/certpouch/nsd-zones/current/<zone name>.zone`, and do not set `dns.nsd.include_file`. Switch with the [initial registration](#initial-registration) steps.
 
 - Set `dns.nsd.dns_address` to the address and port of the authoritative NSD. If a resolver runs on port 53 of the same host, using port 53 makes the SOA comparison meaningless.
-- Start the synchronization process after confirming that NSD serves the managed generation.
+- When keeping existing zone definitions, confirm that NSD serves the initialized managed generation before starting the synchronization process.
 - If rollback also fails, check `.dns-apply-lock/startup-recovery` in the managed directory.
 
 ### Running as a service
@@ -60,7 +62,7 @@ certpouch dns fetch --status --config /etc/certpouch/server.yaml
 
 ## Applying manually
 
-This flow uses `dns fetch` internally, so it is unavailable when `certificates.targets` is omitted and every inventory name is issued. Use `pipeline --once` or `--watch` in that setup.
+The staging command uses `dns fetch` and commits the cache before you review or apply the candidate. Distribution authorization can pick up that cache while NSD still serves the previous records. When issuance follows every inventory name, use `pipeline --once` or `pipeline --watch` to confirm DNS activation before committing the cache.
 
 ```sh
 certpouch pipeline --config /etc/certpouch/server.yaml
@@ -100,7 +102,8 @@ Generation never replaces live zones or reloads NSD.
 - A records come from the inventory's IPv4 addresses, and PTR records go into the /24 reverse zone of each address. Aliases of the same IP each become PTR candidates too.
 - The generator supports IPv6 AAAA records, but the current cache format is IPv4 only, and IPv6 reverse zones are not supported.
 - Listing the managed IPv4 reverse zones in `dns.zones.reverse_zones` (for example `reverse_zones: ["2.0.192.in-addr.arpa"]`) keeps them in the candidate even with zero PTR records. An inventory that needs an IPv4 reverse zone outside the list makes generation fail.
-- An empty inventory, host names outside the zone, and in-zone name servers without addresses are errors.
+- Standalone `dns sync` rejects an empty inventory. With an explicit `dns.zones.reverse_zones` list, the automated pipeline can apply an empty inventory and keep the configured zones and static records.
+- A host name outside the zone or an in-zone name server without an address is an error.
 
 ### Choosing the serial
 

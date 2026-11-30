@@ -6,6 +6,7 @@
 
 ## 前提
 
+- `cert publish` の実行前に、`distribution` の待ち受けアドレス、TLSファイルのパス、必要なクライアント設定を用意します。配布サーバーが停止中でも、コマンドはこれらの設定を検証します。
 - 対象の論理名と、検証するSAN・発行者を、[サーバー設定](../configs/server.example.yaml)の `certificates.targets` に設定しておきます。
 - CA秘密鍵を持たない配布サーバーでは、`certificates.issuer.private_key_file` を省略します。
 - `configure server` を使った場合は、以下の `--config` とunitの `ExecStart` に、生成した `server.yaml` のパスを指定します。[手動配布の手順](manual-distribution.md)
@@ -40,8 +41,8 @@ certpouch cert publish --config /etc/certpouch/server.yaml \
 
 ## 配布への反映
 
-- 配布サーバーは `distribution.refresh_interval`（既定5秒）ごとにストアを読み直し、検証に通った在庫へ切り替えます。
-- 読み直しに失敗した場合は、最後に検証済みの在庫を維持し、エラーをログに記録します。次に検証が成功するまで、`/api/v1/health` は503を返します。
+- 配布サーバーは `distribution.refresh_interval`（既定5秒）ごとにストアを読み直し、検証に通った公開世代の一覧に切り替えます。
+- ストア検証に失敗すると、サーバーは最後に検証済みの公開世代を維持し、エラーをログに記録します。台帳による取得条件は更新でき、台帳が不正な場合は台帳モードの認証を停止します。ストアまたは台帳の読み込みが失敗している間、`/api/v1/health` は503を返します。
 - アクセス制御、信頼CA、サーバー自身のTLS鍵など、設定を変えた場合は再起動が必要です。
 
 登録中の異常終了で `.publish-lock` が残った場合:

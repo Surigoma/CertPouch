@@ -11,7 +11,7 @@ This guide explains how `certpouch configure` creates a validated initial config
 | Server | A single `server.yaml` | The v2 format of the [server configuration example](../configs/server.example.yaml). `configure dns` and `configure server` also write this format |
 | Client | `client.yaml` | [client.yaml example](../configs/client.example.yaml) |
 
-The four sections of `server.yaml`:
+The sections of `server.yaml`:
 
 | Section | Contents |
 | --- | --- |
@@ -19,6 +19,7 @@ The four sections of `server.yaml`:
 | `dns` | Managed zones and NSD |
 | `certificates` | The existing CA and the names to issue and distribute |
 | `distribution` | HTTPS distribution and retrieval restrictions |
+| `admin` | Optional read-only domain list on a separate HTTPS listener |
 
 For every key, see the [configuration specification](SPEC/02-configuration.en.md).
 
@@ -80,11 +81,11 @@ certpouch configure dns \
 
 The only output is the server-side `server.yaml`. If you gave all three Sheets values, `inventory.sheets` is in the same file. The source, cache, and zone generation settings live in one file, so nothing has to be updated twice.
 
-Create the cache's parent directory, make the service account JSON readable only by the fetching user, and pass the same `server.yaml` to both commands.
+Create the cache's parent directory, make the service account JSON readable only by the fetching user, and pass the generated `server.yaml` to both commands. The flag example above writes it to `/etc/certpouch-dns/server.yaml`.
 
 ```sh
-certpouch dns fetch --config /etc/certpouch/server.yaml
-certpouch dns sync --config /etc/certpouch/server.yaml --dry-run
+certpouch dns fetch --config /etc/certpouch-dns/server.yaml
+certpouch dns sync --config /etc/certpouch-dns/server.yaml --dry-run
 ```
 
 - `--dry-run` shows the forward and reverse candidates.
@@ -108,7 +109,7 @@ certpouch configure client --help
 certpouch configure client-command --help
 ```
 
-Run `configure client-command` on the distribution server. It prints a `configure client` command that carries the SHA-256 pin of each CA. Running that command on the receiving host fetches the CA from the distribution server and takes the issuer from the distributed chain, so you do not have to copy CA files to the receiving host. The server needs `distribution.ca_endpoint: true`. See [step 2 of manual distribution](manual-distribution.en.md#2-generate-the-initial-configuration-with-configure).
+For an already running distribution server with `distribution.ca_endpoint: true`, `configure client-command` prints a client setup command with SHA-256 CA pins. The receiving host uses it to retrieve the trust bundle and configures issuer verification from the distributed chain. If the server's HTTPS certificate uses a different CA, supply that CA separately with `--server-ca`. For servers that require a client certificate via `distribution.tls.client_ca`, place the CA files locally and configure mTLS on the receiving host. See [adding a client with CA pins](manual-distribution.en.md#adding-a-client-with-ca-pins).
 
 Names and issuers:
 

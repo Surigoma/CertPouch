@@ -30,11 +30,10 @@ Authorization rules:
 
 See the [target workflow specification](docs/SPEC/08-inventory-workflow.en.md).
 
-### Current implementation gap
+### Current automated workflow
 
-- `pipeline --watch` provides periodic synchronization. Startup zone registration is available through a dedicated NSD include.
-- The [server configuration example](configs/server.example.yaml) shows the v2 layout.
-- The inventory cache is updated after DNS confirmation. Distribution reflects the change on its configured refresh interval.
+- On Linux, `pipeline --once` runs one synchronization and `pipeline --watch` polls periodically. A dedicated NSD include enables zone registration at startup. Webhook triggering remains a future extension.
+- The automated pipeline updates the cache after confirming DNS activation. The distribution server picks up inventory and publication changes on its configured refresh interval. See the [server configuration example](configs/server.example.yaml).
 
 ## Components and data flow
 
@@ -58,18 +57,20 @@ The CLI lives in `cmd/certpouch`. Internal packages cover YAML configuration, th
 | `certpouch configure client` | Creates a client YAML, random token, SHA-256 token hash, and deployment directory under a new output directory on Linux. With `--ca-sha256`, fetches the trust CA from the server and keeps only certificates matching the pins. |
 | `certpouch configure client-command` | On the server, prints a `configure client` command line that carries the SHA-256 pin of each trust CA. Prints no credentials. |
 | `certpouch configure server` | Creates a server YAML and publication store from the client hash, TLS files, and existing DNS inventory. |
-| `certpouch server --config PATH` | Loads validated publications and serves the HTTPS API. `--check-config` validates without opening the listener. |
+| `certpouch server --config PATH` | Loads validated publications and serves the HTTPS API. The optional `admin` section enables a separate read-only listener. `--check-config` validates without listening. |
 | `certpouch pull --config PATH` | Compares authorized inventory with local state, then downloads, validates, and deploys updates. `--dry-run` previews without fetching private keys or changing anything. `--bootstrap` places only certificates that have no current generation and runs no service action, for consumers such as containers that do not exist yet. |
 | `certpouch status --config PATH` | Reports local deployment and synchronization state without contacting the server. |
 | `certpouch cert publish --config PATH` | Registers a validated leaf certificate, private key, and optional intermediate chain. |
 | `certpouch cert renew --config PATH` | Issues missing certificates and renews expiring ones using the `certificates` section. Supports `--dry-run`. |
 | `certpouch cert status --config PATH` | Checks published leaf certificates and their expiry. |
 | `certpouch dns fetch --config PATH` | Fetches and validates a Sheets cache. `--status` reads the local cache state. |
+| `certpouch pipeline --config PATH --once` / `--watch` | Fetches Sheets, confirms DNS activation, commits the cache, and reconciles certificates once or periodically. |
+| `certpouch pipeline --config PATH --check` | Validates local synchronization prerequisites without applying changes. |
 | `certpouch pipeline --config PATH` | Refreshes the Sheets cache and prints the path of a validated DNS candidate. |
 | `certpouch pipeline --config PATH --apply CANDIDATE` | Applies the selected candidate to an initialized NSD deployment. |
 | `certpouch dns sync --config PATH` | Renders a preview with `--dry-run`, or creates an NSD-validated candidate with `--stage-dir`. |
 | `certpouch dns diff --candidate PATH` | Compares a candidate with a managed `--zone-dir` or a staged `--baseline`. |
-| `certpouch dns apply --candidate PATH --zone-dir PATH` | Initializes the managed snapshot with `--initialize`, or updates NSD and verifies the served SOA serials. |
+| `certpouch dns apply --candidate PATH --zone-dir PATH` | Initializes the managed snapshot with `--initialize`. For an existing deployment, supply `--nsd-config PATH` to update NSD and verify the served SOA serials. |
 
 - Run `certpouch help <command>` or `--help` for the full flag list. Requested help goes to stdout.
 - Configuration paths are always explicit.
@@ -79,7 +80,7 @@ Release archives include Linux-only installation and removal scripts. They insta
 
 ## Configuration and authorization
 
-Use `server.yaml` on the server and `client.yaml` on each receiving host. `server.yaml` has four sections:
+Use `server.yaml` on the server and `client.yaml` on each receiving host. The sections of `server.yaml` are listed below.
 
 | Section | Contents |
 | --- | --- |
@@ -87,11 +88,12 @@ Use `server.yaml` on the server and `client.yaml` on each receiving host. `serve
 | `dns` | Zones and the managed NSD |
 | `certificates` | The existing CA, the store, and the issued names |
 | `distribution` | The HTTPS API and its clients |
+| `admin` | Optional read-only domain list on a separate HTTPS listener |
 
-- Without `certificates.targets`, every inventory name is issued. With targets, only the listed names are distributed.
+- With issuance configured and no `certificates.targets`, every inventory host name and alias is a target. With explicit targets, only the listed names are eligible for distribution.
 - CertPouch v1 top-level keys such as `server`, `storage`, `dns_inventory`, and `pipeline` are rejected, and the error names the v2 key to use.
 - The YAML loaders reject unknown and duplicate keys.
-- Only the optional runtime revocation list lives outside these two files.
+- Credentials, certificates, private keys, and the optional runtime revocation list are referenced as separate files.
 
 See the [configuration guide](docs/configure.en.md), the [server YAML example](configs/server.example.yaml), and the [client YAML example](configs/client.example.yaml).
 
@@ -100,7 +102,7 @@ See the [configuration guide](docs/configure.en.md), the [server YAML example](c
 - `distribution.auth` sets the default authentication mode and `distribution.clients[].auth` can override it. The receiving host selects the matching `client.auth`. Modes are `token` (default), `mtls`, and `ip`.
 - In token mode the receiving host holds the token and reads it from `client.token_file`.
 - The server reads only its SHA-256 digest from `distribution.clients[].token_hash_file` and compares it in constant time.
-- In DNS inventory mode, the server checks the TCP source IP against the certificate's logical name and any per-client certificate exceptions.
+- In DNS inventory mode, the default check matches the direct source IP to the inventory address of the certificate's logical name, with optional per-client exceptions. Token and mTLS clients can also select a name allowlist, both restrictions, or no additional restriction.
 - Static mode uses IP/CIDR allowlists and certificate assignments.
 - Forwarding headers are ignored.
 - With a TLS client CA, all connections require a verified client certificate. Token mode also checks a bearer token, while mTLS mode checks the certificate fingerprint alone for identity.
@@ -121,7 +123,7 @@ Use documentation-only addresses and domains in examples. Restrict access to con
 | `GET /api/v1/certificates/{name}/download?version={version}` | Returns the requested generation and its artifact hashes. |
 
 - TLS 1.2 or later is required. The client verifies the server name against the configured TLS CA.
-- Requests carry a client ID. Only token mode sends a bearer token.
+- Distribution requests carry a client ID except when using anonymous inventory IP matching. Only token mode sends a bearer token.
 - Responses are JSON. The leaf, chain, and private key are separate artifacts.
 - Logs record distribution outcomes without secrets.
 
@@ -149,7 +151,7 @@ See [deployment](docs/SPEC/04-certificate-deployment.en.md) and [renewal](docs/c
 3. The apply command validates the candidate and rollback generations, checks the active serials, switches the snapshot link atomically, reloads the affected zones, and confirms the new serials over loopback TCP.
 4. If activation fails, it restores the old records with newer serials when possible.
 
-Zone membership changes are configured separately in NSD. See [DNS and private PKI](docs/SPEC/05-dns-pki.en.md) and the [NSD guide](docs/dns-sync.en.md).
+With a dedicated NSD include, the pipeline prepares zone membership at startup. With existing NSD zone definitions, configure membership in NSD. See [DNS and private PKI](docs/SPEC/05-dns-pki.en.md) and the [NSD guide](docs/dns-sync.en.md).
 
 ## Verification, releases, and branding
 

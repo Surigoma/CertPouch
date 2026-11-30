@@ -106,7 +106,7 @@ distribution:
 
 ### IP only (without an inventory)
 
-Without an inventory, specify both a single IP (including `/32` and `/128`) and the certificate names to allow. Settings that allow a CIDR range are rejected.
+Without an inventory, configure exactly one source IP per client (an address or its `/32` or `/128` host prefix), along with the allowed certificate names. The current implementation accepts multiple exact IP entries and rejects prefixes covering multiple addresses.
 
 ```yaml
 distribution:

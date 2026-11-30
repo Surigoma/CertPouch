@@ -39,22 +39,7 @@ Prepare the CA files, the server's HTTPS certificate and key, and the inventory 
      --issuer /etc/ssl/certpouch/intermediate.crt --unit nginx.service
    ```
 
-   If you do not want to copy CA files to the receiving host, do the following on the distribution server first:
-   - Add `ca_endpoint: true` to `distribution` in `server.yaml` and start the distribution server.
-   - Print the command for the receiving host.
-
-   ```sh
-   certpouch configure client-command --config /etc/certpouch/server.yaml \
-     --url https://cert-server.example.internal:8443 \
-     --id web-server-01 --name web.example.internal --unit nginx.service \
-     --out /etc/certpouch/client-init
-   ```
-
-   Run the printed line on the receiving host with `sudo`. It contains the SHA-256 pin of each CA (`--ca-sha256`).
-   - Only the CAs that match the pins are saved as `trust-ca.pem`, which serves as both `server.ca_file` and `validation.trust_ca_file`.
-   - The issuer is taken from the distributed chain (`issuer_from_chain: true`).
-   - If a different CA issued the distribution server's TLS certificate, add `--server-ca`.
-   - The command contains no secrets, but pass it over a channel that cannot be tampered with. For how it works, see the [CA retrieval specification](SPEC/03-distribution-api.en.md#ca-retrieval-and-initial-setup).
+   To add a client to an already running server using pinned CA retrieval, see [adding a client with CA pins](#adding-a-client-with-ca-pins).
 
 2. Hand only the generated `client.token.sha256` to the distribution server administrator, over a secure channel.
 3. On the distribution server, generate the configuration from the received hash and the inventory. For a JSON inventory cache, use `--cache` instead of `--csv`.
@@ -170,7 +155,7 @@ In either case, check the following:
 
 - Make `server.yaml` `root:certpouch` with mode 0640.
 - Make the server's TLS private key and the token hash 0600 and readable by `certpouch`.
-- Do not keep the inventory where users other than the service user can write.
+- Let only the administrator or synchronization user write the inventory. The distribution service needs read access.
 - Check traverse permissions on the parent directories, not only the files.
 - Copy the [distribution server unit](../configs/systemd/certpouch-server.service) to `/etc/systemd/system/`. If you used `configure server`, change `--config` in the unit's `ExecStart` to `/etc/certpouch/server-init/server.yaml`.
 
@@ -222,6 +207,23 @@ If you used `configure client`, use the generated configuration and destination 
 
 4. Check that status shows the certificate as `installed` with a `last_successful_sync`. Also connect to the service over TLS and check the certificate it serves.
 5. Once a manual Pull works, continue with [scheduled runs](client-deployment.en.md#scheduled-runs).
+
+### Adding a client with CA pins
+
+Use this flow when the distribution server is already running and accepts HTTPS connections without a client certificate. If `distribution.tls.client_ca` is configured, supply the CA files locally and [configure mTLS on the receiving host](mtls.en.md#client-configuration). The pinned setup command cannot present a client certificate during CA retrieval.
+
+Enable `distribution.ca_endpoint: true` in its `server.yaml` and restart the server if you changed the setting. On the distribution server, print the setup command using its actual configuration path.
+
+```sh
+certpouch configure client-command --config /etc/certpouch/server.yaml \
+  --url https://cert-server.example.internal:8443 \
+  --id web-server-02 --name web.example.internal --unit nginx.service \
+  --out /etc/certpouch/client-init
+```
+
+Pass the printed command to the receiving host over a trusted channel and run it with `sudo`. `configure client` retrieves the CA bundle and keeps only the certificates matching the SHA-256 pins for verification of distributed certificates. It takes the issuer from the distributed chain. The fetched bundle also verifies the distribution server's HTTPS connection by default. If that connection uses a different CA, add `--server-ca` with the path to the HTTPS CA bundle on the receiving host. See the [CA retrieval specification](SPEC/03-distribution-api.en.md#ca-retrieval-and-initial-setup).
+
+Send only the generated `client.token.sha256` to the distribution server administrator. Add the new ID, token hash file, and retrieval permissions to the existing server configuration, then validate it and restart the server. Follow the [client registration instructions](distribution-clients.en.md#registering-and-applying-changes) before running the first Pull. For the health check above, pass the generated `trust-ca.pem` to `curl --cacert`, or use the bundle you supplied with `--server-ca`.
 
 ## Everyday commands
 

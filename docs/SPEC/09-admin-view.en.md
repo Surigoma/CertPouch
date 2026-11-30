@@ -71,11 +71,11 @@ Each row of the list is one name. The page reuses the same result for 5 seconds 
 | State | Condition |
 | --- | --- |
 | `applied` | The addresses in the managed generation match the inventory |
-| `pending` | They do not match, or the name is not in the managed generation. The served addresses are shown too |
+| `pending` | They do not match, or the name is not in the managed generation. The addresses in the managed generation are shown too |
 | `unknown` | `zone_dir` is not set, or the managed generation cannot be read |
 | `not_applicable` | A separately configured certificate name not in the inventory |
 
-The check reads files only and never queries NSD. `dns apply` switches the managed generation only after confirming what NSD serves, so it is the reference for what has been activated.
+The check reads the managed generation from disk. `dns apply` switches `current` before reloading NSD and confirming the served SOA serial. During activation or recovery, the view can show a generation that NSD has yet to confirm. Use the authoritative NSD listener to check live DNS.
 
 **Certificate state:** Uses the same states as `cert status` (`valid`, `expiring`, `expired`, `not_yet_valid`, `invalid`, `missing`, `unreadable`) and reads only the published leaves. When issuing from the inventory (`certificates.targets` absent), every inventory name is a target; otherwise the names in `certificates.targets` are.
 

@@ -4,14 +4,14 @@
 
 DNS台帳を使って、証明書を取得できる接続元を制御する方法です。
 
-認証済みのクライアントは、接続元IPが証明書の論理名に対応する台帳のIPと一致する場合に、その証明書の一覧表示・詳細取得・ダウンロードができます。
+既定の取得条件では、証明書の論理名に対応する台帳IPと接続元IPが一致すれば、認証済みのクライアントがその証明書を一覧表示・詳細取得・ダウンロードできます。
 
 ## 台帳の入力元
 
 | 入力元 | 設定 |
 | --- | --- |
 | Google Sheetsの取得結果のJSONキャッシュ（既存のゾーン生成処理が保存する `cache.json` も可） | `inventory.cache_file` |
-| `certpouch dns fetch` でGoogle Sheetsから直接更新するキャッシュ | `inventory.cache_file`。[取得設定と手順](sheets-fetch.md) |
+| `dns fetch` または自動同期でGoogle Sheetsから更新するキャッシュ | `inventory.cache_file`。[取得設定と手順](sheets-fetch.md) |
 | CSVエクスポート | `inventory.csv_files: ["/var/lib/certpouch/export.csv"]`。複数指定すると、シートごとにIPv4プレフィックスをリセットして同じ列規則で読みます |
 
 サーバーは起動時に台帳のスナップショットを読み込みます。

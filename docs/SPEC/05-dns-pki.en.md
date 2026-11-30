@@ -12,7 +12,9 @@ This document defines fetching the DNS inventory, generating and applying NSD ca
 | Generate candidates | `dns sync --stage-dir` | Generates forward and IPv4 reverse zones from an existing snapshot or CSV and saves candidates that passed `nsd-checkzone` |
 | Review differences | `dns diff` | Shows the differences and serials between a candidate and the current zones, or between candidates |
 | Apply | `dns apply` | Switches the managed snapshot and confirms the serials actually served. On failure, rolls back to the old records with a newer serial |
-| Run together | `pipeline` | Fetches the inventory cache and generates a validated candidate. The fetched cache stays even if candidate generation fails. `--apply CANDIDATE` applies the candidate to an initialized NSD managed generation |
+| Stage manually | `pipeline` | Commits the fetched cache and generates a validated candidate. The cache stays even if candidate generation fails |
+| Apply a staged candidate | `pipeline --apply CANDIDATE` | Applies the selected candidate to initialized NSD |
+| Synchronize automatically | `pipeline --once` / `--watch` | Confirms NSD activation before committing the cache, then issues or renews certificates. Uses no threshold for removals or replacements |
 
 - Fetching the inventory and generating zones can run as independent commands.
 - Certificates are issued with `cert renew`, using the same configuration.
@@ -50,7 +52,8 @@ This document defines fetching the DNS inventory, generating and applying NSD ca
 **Failures and stability**
 
 - If fetching or validating Sheets fails, the cache is not replaced.
-- An empty inventory is a zone generation error.
+- Standalone `dns fetch` rejects a completely empty inventory and keeps the previous cache. Standalone `dns sync` rejects an empty inventory during generation.
+- `pipeline --once` and `pipeline --watch` can apply a completely empty inventory when `dns.zones.reverse_zones` is explicitly configured. They keep the configured zones and static records, and confirm DNS activation before committing the cache.
 - Output order is stable. If nothing but the serial differs, activation and reload are skipped.
 
 ## Serial management

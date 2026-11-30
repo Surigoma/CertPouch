@@ -71,11 +71,11 @@ admin:
 | 状態 | 条件 |
 | --- | --- |
 | `applied` | 管理世代のアドレスが台帳と一致する |
-| `pending` | 一致しない、または管理世代にない。配信中のアドレスも表示する |
+| `pending` | 一致しない、または管理世代にない。管理世代のアドレスも表示する |
 | `unknown` | `zone_dir` が未設定、または管理世代を読めない |
 | `not_applicable` | 台帳にない個別設定の証明書名 |
 
-判定はファイルの読み取りだけで行い、NSDへ問い合わせない。管理世代は `dns apply` がNSDの配信を確認してから切り替えるため、これを反映済みの基準とする。
+判定にはディスク上の管理世代を使う。`dns apply` は `current` を切り替えてからNSDをreloadし、配信中のSOA serialを確認する。反映処理中や復旧中は、NSDで配信を確認する前の管理世代が画面に表示されることがある。実際の配信内容は権威NSDに問い合わせて確認する。
 
 **証明書の状態:** `cert status` と同じ判定（`valid`・`expiring`・`expired`・`not_yet_valid`・`invalid`・`missing`・`unreadable`）を使い、公開リーフだけを読む。台帳から発行する設定（`certificates.targets` なし）では台帳の全名前、そうでなければ `certificates.targets` の名前を対象とする。
 

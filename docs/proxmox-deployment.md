@@ -114,10 +114,14 @@ chmod 0600 /etc/certpouch/client.yaml
 
    ```sh
    pvenode cert info
-   ls -l /etc/pve/local/pveproxy-ssl.* 2>/dev/null
-   mkdir -p /root/pveproxy-ssl.before-certpouch
-   cp -p /etc/pve/local/pveproxy-ssl.* /root/pveproxy-ssl.before-certpouch/ 2>/dev/null || true
+   if [ -e /etc/pve/local/pveproxy-ssl.pem ] || [ -e /etc/pve/local/pveproxy-ssl.key ]; then
+     install -d -m 0700 /root/pveproxy-ssl.before-certpouch &&
+       cp -p /etc/pve/local/pveproxy-ssl.pem /etc/pve/local/pveproxy-ssl.key \
+         /root/pveproxy-ssl.before-certpouch/
+   fi
    ```
+
+   退避コマンドが失敗した場合は、原因を解消してから先へ進みます。
 
 2. 取得できることを確認します。`install` と表示されれば準備完了です。
 
@@ -134,8 +138,9 @@ chmod 0600 /etc/certpouch/client.yaml
 4. 別の端末から、FQDNでWeb UIを開いて証明書を確認します。
 
    ```sh
-   echo | openssl s_client -connect pve01.example.internal:8006 \
-     -servername pve01.example.internal -CAfile RootCA.crt 2>/dev/null | grep 'Verify return'
+   openssl s_client -connect pve01.example.internal:8006 \
+     -servername pve01.example.internal -verify_hostname pve01.example.internal \
+     -verify_return_error -CAfile RootCA.crt </dev/null
    ```
 
 初回で失敗した場合は、切り戻す旧世代がありません。CertPouchは `current` を外して終了します。Proxmox VEの証明書は次のどちらかで戻します。

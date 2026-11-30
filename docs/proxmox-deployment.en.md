@@ -114,10 +114,14 @@ chmod 0600 /etc/certpouch/client.yaml
 
    ```sh
    pvenode cert info
-   ls -l /etc/pve/local/pveproxy-ssl.* 2>/dev/null
-   mkdir -p /root/pveproxy-ssl.before-certpouch
-   cp -p /etc/pve/local/pveproxy-ssl.* /root/pveproxy-ssl.before-certpouch/ 2>/dev/null || true
+   if [ -e /etc/pve/local/pveproxy-ssl.pem ] || [ -e /etc/pve/local/pveproxy-ssl.key ]; then
+     install -d -m 0700 /root/pveproxy-ssl.before-certpouch &&
+       cp -p /etc/pve/local/pveproxy-ssl.pem /etc/pve/local/pveproxy-ssl.key \
+         /root/pveproxy-ssl.before-certpouch/
+   fi
    ```
+
+   If the backup command fails, resolve the error before continuing.
 
 2. Check that retrieval works. When it shows `install`, you are ready.
 
@@ -134,8 +138,9 @@ chmod 0600 /etc/certpouch/client.yaml
 4. From another machine, open the web UI by FQDN and check the certificate.
 
    ```sh
-   echo | openssl s_client -connect pve01.example.internal:8006 \
-     -servername pve01.example.internal -CAfile RootCA.crt 2>/dev/null | grep 'Verify return'
+   openssl s_client -connect pve01.example.internal:8006 \
+     -servername pve01.example.internal -verify_hostname pve01.example.internal \
+     -verify_return_error -CAfile RootCA.crt </dev/null
    ```
 
 If the first placement fails, there is no previous generation to roll back to. CertPouch removes `current` and exits. Restore the Proxmox VE certificate in one of these ways:

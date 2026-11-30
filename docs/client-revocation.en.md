@@ -14,7 +14,8 @@ This guide stops a specific client from fetching certificates without restarting
      revocation_refresh: "5s"
    ```
 
-2. After adding the setting, restart the distribution server.
+2. Write a valid list at that path and make it readable by the distribution service user. To start with no entries, set both arrays below to `[]`.
+3. Validate with `certpouch server --check-config --config PATH`, then restart the distribution server.
 
 - The running server rereads the list every 5 seconds by default.
 - Change the interval with `distribution.revocation_refresh`, to any duration of at least 1 second.
@@ -44,7 +45,8 @@ To lift all revocations, set both arrays to empty explicitly.
 
 ## Effect and limits
 
-- Retrieval requests that start after the change get 401, even on an established connection.
+- Once the server rereads the list, new retrieval requests from revoked clients get 401, even on an established connection.
+- In inventory mode with `distribution.auth: ip`, requests without an ID can still qualify by source IP. To stop retrieval by a specific source in this mode, remove its inventory permission and confirm the server has reloaded it. See [IP-only inventory mode](distribution-clients.en.md#ip-only-inventory-mode).
 - Downloads whose response has already started, and private keys a host fetched earlier, cannot be recalled.
 - Replace the leaked token or certificate before lifting the revocation.
 - Adding to or removing from the list never grants permissions beyond the existing client authentication and IP authorization.

@@ -82,6 +82,8 @@ Activation is confirmed by the SOA serial that NSD returns. IP changes and remov
 
 ## 3. Issue and publish a certificate with the existing CA
 
+Complete the `distribution` settings before running the issuance commands below, including the preview. See [renewal prerequisites](certificate-renewal.en.md#run-a-renewal).
+
 **Configuration**
 
 Set the following in the `certificates` section of the [server configuration example](../configs/server.example.yaml):
