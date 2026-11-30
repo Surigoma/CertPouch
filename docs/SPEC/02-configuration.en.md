@@ -2,14 +2,15 @@
 
 [日本語](02-configuration.md)
 
-Operators manage two configuration YAML files:
+The workflow settings are split by role. The file names below are conventions.
 
 | File | Location | Role |
 | --- | --- | --- |
-| `server.yaml` | Server | Inventory, DNS, certificate issuance and publication, HTTPS distribution |
-| `client.yaml` | Receiving host | Where to fetch from, what to fetch, destinations, post-deployment actions |
+| `server.yaml` | Host performing server-side tasks | Settings for the enabled inventory, DNS, issuance, publication, distribution, or admin functions |
+| `client.yaml` | Each host that pulls certificates | Where to fetch from, what to fetch, destinations, post-deployment actions |
+| `revocations.yaml` | Distribution server, when enabled | Runtime deny list referenced by `distribution.revocation_file` |
 
-Credentials, certificates, private keys, and the revocation list are protected data referenced from the configuration. They are never embedded in the YAML.
+Configuration references credential, certificate, and private key files by path. Which files are required depends on the task and authentication mode.
 
 ## Requirements
 
@@ -18,12 +19,12 @@ Credentials, certificates, private keys, and the revocation list are protected d
 - Configuration that contains credentials and private keys defaults to 0600.
 - Examples use only documentation domains and IP addresses.
 - The server needs client IDs, credentials, a way to disable clients, and per-certificate-name source authorization. The only exception is `distribution.auth: ip` in inventory mode, which authorizes unregistered hosts by inventory IP match (see [distribution authentication](#distribution-authentication)).
-- With a DNS inventory, authorization is derived from the address that corresponds to the certificate's logical name.
-- Credentials are stored as hashes, not in plain text, and compared in constant time.
+- With a DNS inventory, the default authorization checks the address that corresponds to the certificate's logical name. The available restrictions are defined under `inventory_access`.
+- In token mode the server stores the SHA-256 token hash and compares it in constant time. The receiving host reads the original token from its token file.
 
 ## server.yaml (v2 format)
 
-`server.yaml` consists of four sections, one per area of work, plus an optional `admin` section. Every server-side command (`server`, `pipeline`, `dns fetch|sync|diff|apply`, `cert publish|renew|status`) reads the same file, and each command validates only the sections it needs. For an example of every key, see the [server configuration example](../../configs/server.example.yaml).
+`server.yaml` can contain the sections below. The sections a command needs depend on the task it performs. `server`, `pipeline`, `dns fetch`, `dns sync`, the `cert` subcommands, and `configure client-command` can read the same file. `cert publish` and `cert renew` validate `distribution` as part of loading the server configuration, including when the server is stopped. This also applies to `cert renew --dry-run`. `dns diff` and `dns apply` take explicit paths. For an example of every key, see the [server configuration example](../../configs/server.example.yaml).
 
 | Section | Role |
 | --- | --- |
@@ -46,7 +47,7 @@ The following forms are not accepted. When detected, startup is refused with a m
 | `csv_files` | Absolute paths of per-sheet CSV exports read instead of the cache. Not combined with Sheets fetching |
 | `fallback_prefix` | The IPv4 prefix used in each range until column B sets one |
 | `poll_interval` | Optional. Fetch interval of `pipeline --watch`. At least 1 second, default 3 minutes |
-| `max_age` | Optional. How long the inventory may be used after the last successful `dns fetch`. Requires `cache_file` |
+| `max_age` | Optional. How long the inventory may be used after the last successful cache refresh by `dns fetch` or the automated pipeline. Requires `cache_file` |
 | `sheets.spreadsheet_id`, `sheets.ranges`, `sheets.credentials_file` | What to fetch from Sheets, and the absolute path of the read-only service account JSON |
 
 If both `cache_file` and `csv_files` are omitted, no inventory is used. Distribution then relies on static assignments with `allowed_ips`, and DNS generation and issuance from the inventory are unavailable.
@@ -171,7 +172,9 @@ Optional. Serves an admin view for browsing the domain list on an HTTPS listener
 | `mtls` | A TLS client CA and client certificate fingerprints are required | A client certificate and key are required |
 | `ip` | Inventory IP matching, or in a static setup both a single IP (including `/32` and `/128`) and explicit certificate names, are required. Cannot be combined with a TLS client CA | Sends the client ID if `client.id` is set. It can be omitted for a server with `distribution.auth: ip` in inventory mode. The server certificate is verified by CA and host name as usual |
 
-The IP mode cannot tell apart hosts that share a source IP. Use it on closed networks where addresses are trusted. Registered clients need per-certificate retrieval restrictions in every mode. Examples and the switching procedure are in [distribution clients and authentication](../distribution-clients.en.md).
+For static IP authentication, configure exactly one source address per client. The current implementation requires at least one address and verifies that each entry is an exact IP. It accepts more than one entry.
+
+The IP mode cannot tell apart hosts that share a source IP. Use it on closed networks where addresses are trusted. Examples and the switching procedure are in [distribution clients and authentication](../distribution-clients.en.md).
 
 **Retrieval by unregistered hosts**
 

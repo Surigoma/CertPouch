@@ -14,7 +14,7 @@
 | T02 | TLS | Succeeds with the right private CA; fails with an unknown CA, a host name mismatch, or expiry |
 | T03 | Authentication | The token mode rejects missing, invalid, and disabled tokens; the mTLS mode confirms a verified certificate and matching fingerprint. The IP mode accepts only matching direct connections. Unknown IDs are rejected, except that with `distribution.auth: ip` in inventory mode, requests without an ID or with an unregistered ID are accepted by inventory IP match alone, while registered disabled IDs and requests with tokens are rejected. Credentials never reach the logs |
 | T04 | IP | Checks IP/CIDR boundaries, IPv4/IPv6, and mapped IPv6, and cannot be bypassed with forwarding headers |
-| T05 | Authorization | Disallowed certificates cannot be obtained from list, metadata, or download. In DNS inventory mode, the IP of the same-name record and the IPs of exception hosts are allowed, and unknown exception hosts are rejected |
+| T05 | Authorization | Disallowed certificates cannot be obtained from list, metadata, or download. In DNS inventory mode, check all four `inventory_access` settings. For IP rules, check the matching record and exceptions. With fixed targets, reject invalid exceptions. With inventory-based issuance, ignore exceptions for removed names or hosts |
 | T06 | Certificates | Rejects invalid PEM, key mismatches, not-yet-valid or expired certificates, SAN or issuer mismatches, and invalid chains or EKUs |
 | T07 | Integrity | Rejects modified artifacts, mixed generations, oversized responses, unknown artifacts, and mismatched requested versions |
 | T08 | Idempotency | A re-pull of the same generation does not repeat placement or reload, and broken local state is not overlooked |
@@ -67,7 +67,7 @@ With an isolated Keycloak 26.8.2, PEM references, restarts through systemd, and 
 - Gin uses release mode by default. To inspect startup warnings or route registration debug logs, set `GIN_MODE=debug` before starting.
 - The results of list, metadata, and download requests are recorded as JSON logs.
 - `time` is the event time.
-- The client ID is the authenticated value, and the certificate name is the value registered in the publication store. If authentication fails, the client ID is empty.
+- The client ID is the authenticated ID or `ip:<source IP>` for an unregistered inventory IP client. The certificate name is the value registered in the publication store. If authentication fails, the client ID is empty.
 - Failures while sending are recorded as `transport`.
 
 **Pull logs**

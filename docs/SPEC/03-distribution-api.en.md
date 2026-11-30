@@ -4,9 +4,9 @@
 
 ## Requirements
 
-- A versioned HTTPS API with authentication, source IP restrictions, and per-certificate-name authorization.
+- A versioned HTTPS API with authentication and configurable per-certificate authorization.
 - Tokens are the default; mTLS only and direct source IP only are selected explicitly. In the IP mode, hosts that share an IP cannot be told apart.
-- Only certificates that the inventory or static settings allow for the source IP are distributed.
+- Retrieval is limited by the configured inventory or static authorization rules.
 - The CA private key is never distributed.
 - Metadata includes the name, SHA-256 fingerprint, NotBefore/NotAfter, Subject, SANs, Issuer, and version.
 - Downloads clearly separate the chain from the private key.
@@ -17,7 +17,7 @@
 
 - The minimum TLS version is 1.2. Clients verify the host name and CA and never disable verification.
 - `X-CertPouch-Client-ID` identifies the client. `Authorization: Bearer <token>` is required in the token mode and rejected in the other modes. Credentials are never passed in URLs.
-- Every API except health and, when enabled, CA retrieval (`/api/v1/ca`) requires authentication and IP restriction. Metadata is not public either.
+- Every API except health and, when enabled, CA retrieval (`/api/v1/ca`) requires client authentication and applies the configured retrieval rules. Metadata is not public either.
 - The client ID determines the mode and the enabled state. Token hashes are compared in constant time. In the IP mode, 401 is returned if no certificate is allowed for the source IP.
 - With `distribution.auth: ip` in inventory mode, requests without an ID header and requests with an unregistered ID are authorized only for the certificate names whose inventory IP matches the source IP. Requests with more than one ID header are rejected. The client ID in logs is `ip:<source IP>`. See [retrieval by unregistered hosts](02-configuration.en.md#distribution-authentication).
 - Redirects are not followed and count as failures. Credentials are never forwarded to another origin.
@@ -26,7 +26,7 @@
 
 - The IP comes from the TCP connection, with IPv4-mapped IPv6 normalized.
 - `Forwarded` and `X-Forwarded-For` are not trusted. Direct connections to the distribution server are assumed.
-- In DNS inventory mode, the certificates allowed for a source are derived from the IP of each certificate's logical name and the IPs of the exception hosts configured for that client.
+- In DNS inventory mode, `inventory_access: ip` checks the IP of the certificate's logical name and any configured exception hosts. Token and mTLS clients can also use `names`, `ip_and_names`, or `all`. See [inventory access settings](02-configuration.en.md#distribution).
 - In static mode, the client's allowed IPs and certificate assignments are used.
 
 **Format and limits**

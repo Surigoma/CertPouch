@@ -15,28 +15,32 @@ CertPouchは、プライベートDNS、プライベートPKI、Pull型の証明�
 
 ## 仕組み
 
-1. 中央サーバーが証明書と秘密鍵を保管します。
-2. 取得ホストは認証したうえで、必要な証明書を要求します。DNS台帳モードでは、接続元IPがGoogle Sheetsのスナップショット上で証明書名に対応するIPと一致すると取得できます。別ホストからの取得も例外設定で許可できます。
-3. Pullクライアントは証明書を検証してから新しい世代に切り替え、サービス操作に失敗した場合は切り戻します。
-4. サーバーは再起動なしで新しい公開世代を読み込みます。
+1. Google Sheetsにホスト名・IPアドレス・必要な別名を登録します。`pipeline --watch` は台帳を定期取得し、NSDへの反映を確認してから台帳キャッシュを更新します。既存CAを設定し、発行対象を固定しなければ、ホスト名と別名それぞれに証明書と秘密鍵を発行・更新します。発行済みの証明書も登録できます。
+2. 配布サーバーは公開世代を定期的に読み直します。取得ホストは、設定した名前の証明書をHTTPSで取得します。認証はトークンが既定で、相互TLSや直接の接続元IPも選べます。台帳モードでは、要求した名前の台帳IPと接続元IPの一致が既定の取得条件です。
+3. Pullクライアントは証明書と秘密鍵を検証してから新しい世代に切り替えます。サービス操作に失敗し、旧世代がある場合は切り戻します。
 
-詳しくは[DNS台帳の設定](docs/dns-inventory.md)を参照してください。
+詳しくは[DNSの自動同期](docs/dns-sync.md#sheetsからの自動運用)と[配布クライアントの認証](docs/distribution-clients.md)を参照してください。
 
 ## はじめに
 
-1. バイナリを配置します。Linuxリリースには、運用データを保持したまま配置・削除するスクリプトが含まれます。[Linuxへのインストールと削除](docs/linux-installation.md)
+1. バイナリを配置します。Linuxリリースには、運用データを保持したまま配置・削除するスクリプトが含まれます。新しい安定版は `certpouch update --check` で確認できます。[Linuxへのインストールと削除](docs/linux-installation.md)
 2. [QuickStart](docs/quickstart.md)で、Sheetsからの自動同期か、発行済み証明書の手動配布かを選び、選んだ手順で初期設定を作ります。
 
 ### 設定ファイル
 
-管理するYAMLは次の2つです。TLS証明書、CA、トークンなどのファイルは各YAMLから参照します。
+ホストの役割に応じて設定ファイルを用意します。下表のファイル名は一例です。`--config` を取るコマンドには、サーバー設定またはクライアント設定のパスを指定します。
 
-| ファイル | 置く場所 | 使うコマンド | 設定例 |
-| --- | --- | --- | --- |
-| `server.yaml` | サーバー | `server`、`pipeline`、`dns ...`、`cert ...` | [server.example.yaml](configs/server.example.yaml) |
-| `client.yaml` | 取得ホストごと | `pull`、`status` | [client.example.yaml](configs/client.example.yaml) |
+| ファイル | 使う場所と条件 | 設定例 |
+| --- | --- | --- |
+| `server.yaml` | DNSの管理、証明書の発行・公開、HTTPS配布を行うホストに置き、使う機能に必要な節を設定します。任意の `admin` 節で、別のHTTPSリスナーにドメイン一覧を表示できます。 | [server.example.yaml](configs/server.example.yaml) |
+| `client.yaml` | 証明書を取得するホストごとに置きます。接続先、認証、証明書の検証条件、配置先を設定します。`pull` と `status` が読み込みます。 | [client.example.yaml](configs/client.example.yaml) |
+| `revocations.yaml` | 稼働中にクライアントの失効を反映する場合に、配布サーバーに置きます。`server.yaml` の `distribution.revocation_file` で参照します。 | [revocations.example.yaml](configs/revocations.example.yaml) |
 
-配布、Sheets取得、DNS生成、CA更新の設定は `server.yaml` にまとめます。資格情報、証明書、任意の実行時失効リストは保護対象データとして別ファイルに置きます。[Sheets取得](docs/sheets-fetch.md)・[DNS生成](docs/dns-sync.md)・[CA更新](docs/certificate-renewal.md)・[クライアント失効](docs/client-revocation.md)
+`cert publish` と `cert renew` は、`certificates` に加えて `distribution` の待ち受けアドレス、TLS秘密鍵、設定済みのクライアント資格情報も検証します。配布サーバーが停止中でも実行できます。
+
+SheetsからDNS候補だけを確認するなら、`server.yaml` の `inventory` と `dns` を設定し、`dns fetch` と `dns sync --dry-run` に渡します。個別に `dns diff` や `dns apply` を実行する場合は、対象のスナップショットと、NSDに適用するときはNSD設定のパスを直接指定します。
+
+資格情報、証明書、秘密鍵は別ファイルに置きます。参照するファイルは、使う機能と認証方式によって変わります。トークン方式では、取得ホストがトークンを読み、配布サーバーがそのSHA-256ハッシュを読みます。[設定ガイド](docs/configure.md)・[配布クライアントの認証方式](docs/distribution-clients.md)
 
 ## 利用できる機能
 
@@ -46,6 +50,7 @@ CertPouchは、プライベートDNS、プライベートPKI、Pull型の証明�
 | DNS台帳からNSD向けの正引き・IPv4逆引き候補を生成し、差分を確認して検証済み候補を適用する | [DNSの生成と適用](docs/dns-sync.md) |
 | 既存のプライベートCAで証明書を発行・更新する。systemdタイマーで定期実行できる | [証明書の更新](docs/certificate-renewal.md) |
 | 相互TLSを有効化し、サーバー稼働中にクライアント失効を反映する | [相互TLS](docs/mtls.md)・[クライアント失効](docs/client-revocation.md) |
+| 台帳上の名前、管理世代とのDNSレコードの一致、証明書の期限を閲覧専用画面で確認する | [管理用ドメイン一覧](docs/SPEC/09-admin-view.md) |
 
 ## CLI
 
@@ -56,7 +61,7 @@ CertPouchは、プライベートDNS、プライベートPKI、Pull型の証明�
 | `certpouch configure dns` | 対話入力またはフラグでDNS・Sheets取得設定を生成 |
 | `certpouch configure server` / `certpouch configure client` | サーバー・取得ホストの初期設定を作成 |
 | `certpouch configure client-command` | CAをSHA-256の固定値で取得する取得ホスト用コマンドを表示 |
-| `certpouch pipeline --watch` | Sheets・NSD・証明書を定期同期 |
+| `certpouch pipeline --once` / `--watch` | Sheets・NSD・証明書を一度だけ、または定期的に同期 |
 | `certpouch server` | HTTPS配布サーバーを起動 |
 | `certpouch pull` | 証明書の更新を取得して配置 |
 | `certpouch pull --dry-run` | 更新予定を確認 |
@@ -67,6 +72,7 @@ CertPouchは、プライベートDNS、プライベートPKI、Pull型の証明�
 
 | コマンド | 用途 |
 | --- | --- |
+| `certpouch update [--check]` | 対応するLinux環境でバイナリを更新、または新しい安定版の有無を確認 |
 | `certpouch cert publish` | 発行済みの証明書を新しい配布世代として登録 |
 | `certpouch cert renew` | 既存のプライベートCAで対象証明書を発行・更新 |
 | `certpouch cert status` | 公開ストア上の証明書の期限と状態を確認 |
@@ -75,7 +81,7 @@ CertPouchは、プライベートDNS、プライベートPKI、Pull型の証明�
 | `certpouch dns diff` | DNS候補と現行または基準のスナップショットを比較 |
 | `certpouch dns apply` | 検証した候補を管理下のNSDへ適用 |
 
-自動運用は `server.yaml` 1つで設定します。[DNSゾーン生成と適用](docs/dns-sync.md)・[証明書の登録手順](docs/server-publication.md)・[証明書の更新手順](docs/certificate-renewal.md)
+サーバー側の自動同期は `server.yaml`、証明書の取得は取得ホストごとの `client.yaml` で設定します。[DNSゾーン生成と適用](docs/dns-sync.md)・[証明書の登録手順](docs/server-publication.md)・[証明書の更新手順](docs/certificate-renewal.md)
 
 ## 免責事項
 

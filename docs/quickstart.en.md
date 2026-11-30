@@ -110,9 +110,10 @@ CertPouch handles two families of certificates: **the one used for HTTPS connect
    sudo install -d -m 0700 -o certpouch -g certpouch /var/lib/certpouch/certificates
    ```
 
-   - Make the cache created in A3 owned by the synchronization user and readable by the distribution group (0640). From the next synchronization on, the fetch record gets the same group and mode as the cache. Give the distribution user traverse permission on the parent directories.
+   - Keep the cache created in A3 owned by the synchronization user and grant the distribution group read access. For the bundled units and example paths, set `/var/lib/certpouch` to `root:certpouch` with mode 0750 and `/var/lib/certpouch/inventory.json` to `root:certpouch` with mode 0640. The next successful synchronization writes the fetch record with the same group and mode as the cache.
+   - If you keep the example's token authentication, [generate a token and its SHA-256 hash](manual-distribution.en.md#3-create-client-credentials-manually) before the first synchronization. For the example client `web-server-01`, place only the hash at `/etc/certpouch/tokens/web-server-01.sha256` on the distribution host, owned by `certpouch` with mode 0600. Save the token at `/etc/certpouch/client.token` on the receiving host, readable only by the Pull user. Keep `client.id` in `client.yaml` the same as `distribution.clients[].id`.
    - Let the distribution user read `server.yaml`, the TLS key, the token hashes, and the verification CAs. Only the synchronization user should be able to read the signing CA's private key and the Sheets JSON key. See [distribution server permissions](server-publication.en.md#running-the-distribution-server-with-systemd).
-3. As the user that runs the synchronization service, check the local prerequisites, run the first synchronization, and confirm NSD activation and certificate issuance. This example runs as root, like the bundled synchronization unit.
+3. As the user that runs the synchronization service, check the local Sheets and NSD prerequisites, run the first synchronization, and confirm NSD activation and certificate issuance. `pipeline --check` checks these local prerequisites. The first synchronization also validates the issuance and distribution settings. This example runs as root, like the bundled synchronization unit.
 
    ```sh
    sudo certpouch pipeline --check --config /etc/certpouch/server.yaml
@@ -127,7 +128,7 @@ CertPouch handles two families of certificates: **the one used for HTTPS connect
    sudo systemctl enable --now certpouch-pipeline.service certpouch-server.service
    ```
 
-5. On the receiving host, set up the [client.yaml example](../configs/client.example.yaml) and preview with `certpouch pull --dry-run --config /etc/certpouch/client.yaml`.
+5. On the receiving host, set up the [client.yaml example](../configs/client.example.yaml) with the matching authentication mode and the certificate names to install. Preview with `certpouch pull --dry-run --config /etc/certpouch/client.yaml`, then follow the [client deployment guide](client-deployment.en.md) for the first Pull and scheduled runs.
 
 From now on, add and change hosts in Sheets. Check issuance on the server with `certpouch cert status --config /etc/certpouch/server.yaml`.
 

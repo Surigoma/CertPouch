@@ -110,9 +110,10 @@ CertPouchで扱う証明書は、**配布APIへのHTTPS接続に使うもの**�
    sudo install -d -m 0700 -o certpouch -g certpouch /var/lib/certpouch/certificates
    ```
 
-   - A3で作ったキャッシュは同期ユーザーの所有とし、配布グループが読める0640にします。次の同期で、取得記録にもキャッシュと同じグループとモードが適用されます。親ディレクトリには配布ユーザーの通過権限を設定します。
+   - A3で作ったキャッシュは同期ユーザーの所有とし、配布グループに読み取りを許可します。同梱unitと設定例のパスを使う場合は、`/var/lib/certpouch` を `root:certpouch` の0750、`/var/lib/certpouch/inventory.json` を `root:certpouch` の0640にします。次の同期が成功すると、取得記録にもキャッシュと同じグループとモードが適用されます。
+   - 設定例のトークン方式を使う場合は、初回同期の前に[トークンとSHA-256ハッシュを作ります](manual-distribution.md#3-手動でクライアント資格情報を作る)。設定例の `web-server-01` なら、配布ホストにはハッシュだけを `/etc/certpouch/tokens/web-server-01.sha256` に置き、`certpouch` 所有の0600にします。取得ホストではトークンを `/etc/certpouch/client.token` に置き、Pullを実行するユーザーだけが読めるようにします。`client.yaml` の `client.id` は `distribution.clients[].id` に合わせます。
    - 配布ユーザーが `server.yaml`、TLS鍵、トークンハッシュ、検証用CAを読めるようにします。署名CAの秘密鍵とSheets用JSON鍵は同期ユーザーだけが読めるようにします。[配布サーバーの権限](server-publication.md#systemdで配布サーバーを動かす)
-3. 同期サービスを動かすユーザーで、ローカルの前提を確認してから初回同期を実行し、NSD反映と証明書発行を確認します。次は同梱の同期用unitと同じくrootで実行する例です。
+3. 同期サービスを動かすユーザーで、Sheets取得とNSDの前提を確認してから初回同期を実行し、NSD反映と証明書発行を確認します。`pipeline --check` は取得とDNSに必要なローカルの前提を確認します。初回同期では発行と配布の設定も検証します。次は同梱の同期用unitと同じくrootで実行する例です。
 
    ```sh
    sudo certpouch pipeline --check --config /etc/certpouch/server.yaml
@@ -126,7 +127,7 @@ CertPouchで扱う証明書は、**配布APIへのHTTPS接続に使うもの**�
    sudo systemctl daemon-reload
    sudo systemctl enable --now certpouch-pipeline.service certpouch-server.service
    ```
-5. 受け取り側で [client.yamlの例](../configs/client.example.yaml)を設定し、`certpouch pull --dry-run --config /etc/certpouch/client.yaml` で取得予定を確認します。
+5. 取得ホストの [client.yaml](../configs/client.example.yaml) に、サーバー側と同じ認証方式と取得する証明書名を設定します。`certpouch pull --dry-run --config /etc/certpouch/client.yaml` で取得予定を確認し、[クライアントへの配置](client-deployment.md)に従って初回Pullと定期実行を設定します。
 
 以降のホストの追加・変更はSheetsで行います。サーバー側の発行状況は `certpouch cert status --config /etc/certpouch/server.yaml` で確認できます。
 

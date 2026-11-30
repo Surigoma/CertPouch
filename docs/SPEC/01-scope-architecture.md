@@ -85,6 +85,7 @@ flowchart LR
 | `server --check-config --config PATH` | 待ち受けせずに設定・TLS鍵ペア・公開ストアを確認 |
 | `pull --config PATH` | 認証、差分取得、検証、配置、reload、失敗時復旧 |
 | `pull --dry-run --config PATH` | 更新予定を表示 |
+| `pull --bootstrap --config PATH` | サービス操作を行わず、未配置の証明書を初回配置 |
 | `status --config PATH` | 証明書、SAN、発行者、期限、fingerprint、最終同期、配置状態を表示 |
 
 ### 証明書
@@ -103,8 +104,9 @@ flowchart LR
 | `dns fetch --status --config PATH` | キャッシュと最終成功時刻をオフラインで確認 |
 | `dns sync --config PATH` | 在庫からゾーンを生成し、プレビューまたは検証済み候補を出力 |
 | `dns diff --candidate PATH` | `--zone-dir` の現行、または `--baseline` の候補と比較 |
-| `dns apply --candidate PATH --zone-dir PATH` | 検証済み候補をNSDに適用し、配信されたserialを確認 |
-| `pipeline --config PATH` | Sheets取得から検証済みDNS候補の生成までを実行。`--apply PATH` を明示すると候補をNSDへ反映 |
+| `dns apply --candidate PATH --zone-dir PATH --nsd-config PATH` | 検証済み候補をNSDに適用し、配信されたserialを確認。初回の管理世代の作成は `--nsd-config` に代えて `--initialize` を指定 |
+| `pipeline --config PATH` | Sheetsを取得してキャッシュを更新し、検証済みDNS候補を生成 |
+| `pipeline --config PATH --apply CANDIDATE` | 生成済みの候補をNSDに反映 |
 | `pipeline --check --config PATH` | ローカルのSheets取得設定、ディレクトリ、NSD設定・コマンドを確認 |
 | `pipeline --once` / `pipeline --watch` | Sheets取得、NSD反映、台帳確定、証明書更新を実行。前者は1回、後者は定期実行 |
 

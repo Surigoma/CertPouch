@@ -1,5 +1,5 @@
-# CertPouch v2 server.yaml. Every server command reads this one file:
-# server, pipeline, dns fetch|sync|diff|apply and cert publish|renew|status.
+# CertPouch v2 server.yaml for server, pipeline, dns fetch, dns sync,
+# and cert publish/renew/status. Pass paths directly to dns diff and dns apply.
 # Add sections as you need them; create the parent directories first.
 
 # 1. Inventory: where host names and IPv4 addresses come from.

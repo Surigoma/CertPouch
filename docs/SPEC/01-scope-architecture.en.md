@@ -85,6 +85,7 @@ Design principles:
 | `server --check-config --config PATH` | Checks the configuration, TLS key pair, and publication store without listening |
 | `pull --config PATH` | Authentication, retrieval of changes, validation, placement, reload, recovery on failure |
 | `pull --dry-run --config PATH` | Shows planned updates |
+| `pull --bootstrap --config PATH` | Places initial generations without running service actions |
 | `status --config PATH` | Shows certificates, SANs, issuers, expiry, fingerprints, last synchronization, and deployment state |
 
 ### Certificates
@@ -103,8 +104,9 @@ Design principles:
 | `dns fetch --status --config PATH` | Checks the cache and the last success time offline |
 | `dns sync --config PATH` | Generates zones from the inventory and prints a preview or a validated candidate |
 | `dns diff --candidate PATH` | Compares with the current zones in `--zone-dir` or a `--baseline` candidate |
-| `dns apply --candidate PATH --zone-dir PATH` | Applies a validated candidate to NSD and confirms the served serials |
-| `pipeline --config PATH` | Runs from the Sheets fetch through generation of a validated DNS candidate. With an explicit `--apply PATH`, applies the candidate to NSD |
+| `dns apply --candidate PATH --zone-dir PATH --nsd-config PATH` | Applies a validated candidate to NSD and confirms the served serials. Use `--initialize` in place of `--nsd-config` for the first managed snapshot |
+| `pipeline --config PATH` | Fetches Sheets, updates the cache, and generates a validated DNS candidate |
+| `pipeline --config PATH --apply CANDIDATE` | Applies an existing candidate to NSD |
 | `pipeline --check --config PATH` | Checks the local Sheets fetch settings, directories, and NSD configuration and commands |
 | `pipeline --once` / `pipeline --watch` | Runs the Sheets fetch, NSD activation, inventory commit, and certificate renewal, once or periodically |
 

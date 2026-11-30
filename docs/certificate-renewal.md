@@ -8,7 +8,7 @@
 
 | 構成 | 対象 | 台帳の更新方法 |
 | --- | --- | --- |
-| `certificates.targets` を省略 | 台帳上の各名前と別名に、独立した証明書を発行する | `pipeline --watch` に統一する（下記） |
+| `certificates.targets` を省略 | 台帳上の各名前と別名に、独立した証明書を発行する | `pipeline --once` または `pipeline --watch` |
 | `certificates.targets` に列挙 | 列挙した名前だけ | `dns fetch` や取得タイマーも使える |
 
 ### 台帳上のすべての名前を発行する
@@ -16,7 +16,7 @@
 [サーバー設定例](../configs/server.example.yaml)のように、`certificates.issuer` に既存CAの証明書・秘密鍵・中間チェーンを、`validity: "720h"` と `renew_before: "168h"` を指定し、`certificates.targets` を省略します。
 
 - 台帳から削除した名前は更新対象から外れ、配布側の定期読み直し（`distribution.refresh_interval`、既定5秒）で取得対象からも外れます。
-- 台帳キャッシュへの書き込みは、NSDへの反映を確認する `pipeline --watch` に統一します。
+- 台帳キャッシュの更新には、NSDの反映を確認する `pipeline --once` または `pipeline --watch` を使います。
 - 台帳だけを更新する `dns fetch` や独立した取得タイマーを同じキャッシュに向けると、DNSへの反映前に配布側が新しい台帳を読めてしまうため、併用しないでください。
 
 ### 名前を固定する
@@ -27,6 +27,8 @@
 - 信頼するルートには `certificates.trust_ca_file` を使います。
 
 ## 更新を実行する
+
+`cert renew` の実行前に、`certificates` と `distribution` を設定します。コマンドは配布の待ち受けアドレス、TLS秘密鍵、設定済みクライアントとその資格情報を検証します。`--dry-run` でも同じ設定を検証します。配布サーバーは停止中でも実行できます。[配布設定](SPEC/02-configuration.md#distribution)
 
 ```sh
 certpouch cert renew --dry-run --config /etc/certpouch/server.yaml
@@ -111,7 +113,7 @@ certpouch cert renew --config /etc/certpouch/server.yaml
 
 ## systemdでの定期更新
 
-[更新用service](../configs/systemd/certpouch-renew.service)と[timer](../configs/systemd/certpouch-renew.timer)は、更新を1日1回実行する例です。
+[更新用service](../configs/systemd/certpouch-renew.service)と[timer](../configs/systemd/certpouch-renew.timer)は、更新を1日1回実行する例です。同じ設定で `pipeline --watch` を動かす場合は、pipelineが同期時に証明書を更新します。
 
 - 署名処理はrootで実行し、CA鍵とパスフレーズはrootだけが読めるようにします。
 - 配布ストアは `certpouch` ユーザーの所有とします。発行・公開したファイルは、ストアの所有者に合わせて保存されます。

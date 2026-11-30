@@ -5,7 +5,8 @@
 `certpouch dns fetch` は、Google Sheets APIから既存形式のDNS台帳を読み取り、JSONのスナップショットを更新します。
 
 - 認証は `golang.org/x/oauth2/google`、範囲の取得は `google.golang.org/api/sheets/v4` で行います。[公式Sheetsクライアント](https://pkg.go.dev/google.golang.org/api/sheets/v4)
-- Sheetsへの書き込み、NSDへの適用、証明書の配布設定の変更は行いません。
+- このコマンドが更新するのはローカルのキャッシュです。そのキャッシュを参照する配布サーバーは、次の読み直しで新しい台帳を取得条件に反映します。
+- 台帳上の全名を発行する構成では、`pipeline --once` または `pipeline --watch` で取得し、DNSの反映を確認してからキャッシュを更新します。`dns fetch --status` で状態は引き続き確認できます。[DNSの自動同期](dns-sync.md#sheetsからの自動運用)
 
 ## 設定
 

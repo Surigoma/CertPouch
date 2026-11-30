@@ -4,14 +4,14 @@
 
 This guide uses the DNS inventory to control which sources can fetch certificates.
 
-An authenticated client can list, inspect, and download a certificate when its source IP matches the inventory IP of the certificate's logical name.
+With the default inventory access rule, an authenticated client can list, inspect, and download a certificate when its source IP matches the inventory IP of the certificate's logical name.
 
 ## Inventory sources
 
 | Source | Setting |
 | --- | --- |
 | A JSON cache of a Google Sheets fetch (including the `cache.json` saved by an existing zone generator) | `inventory.cache_file` |
-| A cache that `certpouch dns fetch` updates directly from Google Sheets | `inventory.cache_file`. See [fetch settings and steps](sheets-fetch.en.md) |
+| A cache that `dns fetch` or the automated pipeline updates from Google Sheets | `inventory.cache_file`. See [fetch settings and steps](sheets-fetch.en.md) |
 | CSV exports | `inventory.csv_files: ["/var/lib/certpouch/export.csv"]`. With several files, the IPv4 prefix resets for each sheet and the same column rules apply |
 
 The server loads an inventory snapshot at startup.

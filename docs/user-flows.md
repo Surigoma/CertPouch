@@ -82,6 +82,8 @@ certpouch dns sync --config /etc/certpouch/server.yaml --dry-run
 
 ## 3. 既存CAで証明書を発行して公開する
 
+発行やプレビューを実行する前に、`distribution` の設定も済ませます。[証明書更新の前提](certificate-renewal.md#更新を実行する)
+
 **設定**
 
 [サーバー設定例](../configs/server.example.yaml)の `certificates` 節に、次を指定します。

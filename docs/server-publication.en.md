@@ -7,6 +7,7 @@ This guide registers a leaf certificate and private key issued by your existing 
 ## Prerequisites
 
 - Set the logical name and the SANs and issuer to verify in `certificates.targets` of the [server configuration](../configs/server.example.yaml).
+- Set the `distribution` listen address, TLS paths, and any client access settings before running `cert publish`. The command validates them even when the distribution server is stopped.
 - On a distribution server that does not hold the CA private key, omit `certificates.issuer.private_key_file`.
 - If you used `configure server`, use the path of the generated `server.yaml` for `--config` below and in the unit's `ExecStart`. See [manual distribution](manual-distribution.en.md).
 
@@ -40,8 +41,8 @@ If verification fails, the current generation stays. Older generations are kept,
 
 ## Picking up publications
 
-- The distribution server rereads the store every `distribution.refresh_interval` (default 5 seconds) and switches to the inventory that passes verification.
-- If a reread fails, it keeps the last verified inventory and logs the error. Until the next successful verification, `/api/v1/health` returns 503.
+- The distribution server rereads the store every `distribution.refresh_interval` (default 5 seconds) and switches to the publication catalog that passes verification.
+- If store verification fails, the server keeps the last verified publication catalog and logs the error. Inventory authorization can still update, and an invalid inventory stops inventory-mode authentication. `/api/v1/health` returns 503 during a store or inventory load failure.
 - Changes to access control, trust CAs, or the server's own TLS key require a restart.
 
 If an abnormal exit during publication leaves `.publish-lock` behind:

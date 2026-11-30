@@ -39,22 +39,7 @@
      --issuer /etc/ssl/certpouch/intermediate.crt --unit nginx.service
    ```
 
-   CAファイルを取得ホストへ配らない場合は、配布サーバー側で次の操作を先に行います。
-   - `server.yaml` の `distribution` に `ca_endpoint: true` を加え、配布サーバーを起動します。
-   - 取得ホスト用のコマンドを表示します。
-
-   ```sh
-   certpouch configure client-command --config /etc/certpouch/server.yaml \
-     --url https://cert-server.example.internal:8443 \
-     --id web-server-01 --name web.example.internal --unit nginx.service \
-     --out /etc/certpouch/client-init
-   ```
-
-   表示された1行を取得ホストで `sudo` を付けて実行します。この1行には、CAごとのSHA-256固定値（`--ca-sha256`）が入っています。
-   - 固定値と一致したCAだけが `trust-ca.pem` として保存され、`server.ca_file` と `validation.trust_ca_file` の両方に使われます。
-   - 発行者は配布されたチェーンから取ります（`issuer_from_chain: true`）。
-   - 配布サーバーのTLS証明書が別のCAで発行されている場合は、`--server-ca` を追加します。
-   - コマンドは秘密情報を含みませんが、改ざんされない経路で渡してください。仕組みは[CA取得の仕様](SPEC/03-distribution-api.md#ca取得と初期設定)を参照します。
+   稼働中の配布サーバーに、CAをSHA-256固定値で取得するクライアントを追加する場合は、[CAを取得してクライアントを追加する](#caを取得してクライアントを追加する)を参照してください。
 
 2. 生成された `client.token.sha256` だけを、配布サーバーの管理者へ安全に渡します。
 3. 配布サーバーで、受け取ったハッシュと台帳を指定して設定を作ります。JSONの台帳キャッシュを使う場合は、`--csv` の代わりに `--cache` を指定します。
@@ -222,6 +207,23 @@ sudo systemctl enable --now certpouch-server.service
 
 4. statusで対象が `installed` になり、`last_successful_sync` が表示されることを確認します。サービスにもTLS接続して、配信される証明書を確認します。
 5. 手動Pullを確認できたら、[定期実行](client-deployment.md#定期実行)へ進みます。
+
+### CAを取得してクライアントを追加する
+
+配布サーバーが稼働し、クライアント証明書なしでHTTPS接続できる場合に使える手順です。`distribution.tls.client_ca` を設定している場合は、取得ホストへCAファイルを別途配置し、[相互TLSを設定します](mtls.md#クライアントの設定)。固定値でCAを取得するコマンドは、CA取得時にクライアント証明書を送信できません。
+
+`server.yaml` の `distribution.ca_endpoint` を `true` にします。設定を変更した場合は配布サーバーを再起動します。配布サーバーで、稼働中の設定ファイルを指定してセットアップ用コマンドを表示します。
+
+```sh
+certpouch configure client-command --config /etc/certpouch/server.yaml \
+  --url https://cert-server.example.internal:8443 \
+  --id web-server-02 --name web.example.internal --unit nginx.service \
+  --out /etc/certpouch/client-init
+```
+
+表示されたコマンドを改ざんされない経路で取得ホストに渡し、`sudo` を付けて実行します。`configure client` はCAバンドルを取得し、SHA-256固定値に一致する証明書だけを保存して、配布された証明書の検証に使います。発行者は配布されたチェーンから確認します。配布サーバーへのHTTPS接続も既定では取得したCAで検証します。HTTPS接続に別のCAを使う場合は、取得ホスト上のCAバンドルのパスを `--server-ca` で指定します。[CA取得の仕様](SPEC/03-distribution-api.md#ca取得と初期設定)
+
+生成された `client.token.sha256` だけを配布サーバーの管理者に渡します。既存のサーバー設定に新しいID、トークンのハッシュファイル、取得権限を追加し、設定を検証してから再起動します。初回Pullの前に[クライアントの登録と反映](distribution-clients.md#登録と変更の反映)を済ませてください。上のヘルスチェックでは、`curl --cacert` に生成された `trust-ca.pem`、または `--server-ca` で指定したバンドルを使います。
 
 ## 普段使うコマンド
 

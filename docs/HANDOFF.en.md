@@ -5,8 +5,7 @@
 ## Before you start
 
 - Check the current state with `git status --short`.
-- Existing `.gitignore` changes in the working tree and the migration material in `.orig/` belong to the operator.
-- The migration material may contain production information, so never commit it or print it in logs.
+- If the work tree contains local migration material, keep it out of commits and logs. It may contain production information.
 
 CertPouch currently supports publishing and issuing certificates, HTTPS distribution, Pull, placement, and rollback on Linux clients, and generating and applying NSD candidates from Sheets or CSV. To start operating it, see the [QuickStart](quickstart.en.md); to check behavior, see the [detailed specifications](SPEC/README.en.md).
 
@@ -16,11 +15,11 @@ CertPouch currently supports publishing and issuing certificates, HTTPS distribu
 
 - `install.sh` and `uninstall.sh` in Linux releases place and remove only the binary. They keep configuration, credentials, certificates, state, and systemd units, and by default refuse to overwrite unmanaged files or delete a modified binary. See [Linux installation and removal](linux-installation.en.md).
 - Server-side distribution, Sheets fetch, DNS generation, and certificate renewal are consolidated in `server.yaml`; retrieval and placement in `client.yaml`. See the [configuration command](configure.en.md) and the [configuration specification](SPEC/02-configuration.en.md).
-  - `server.yaml` is read only in the v2 format with the four sections `inventory`, `dns`, `certificates`, and `distribution`. v1 top-level keys are rejected with an error that names the replacement.
+  - `server.yaml` is read only in the v2 format, with `inventory`, `dns`, `certificates`, `distribution`, and optional `admin` sections. v1 top-level keys are rejected with an error that names the replacement.
   - YAML errors show the line, column, and unknown or duplicate key names, never values.
   - `configure dns` and `configure server` also write the v2 format.
 - `configure client` and `configure server` create a validated initial configuration, destination, and publication store in a new directory. The credential handed to the distribution server is the client token's hash. See [initialization](manual-distribution.en.md#2-generate-the-initial-configuration-with-configure).
-- `distribution.ca_endpoint`, `configure client-command`, `configure client --ca-sha256`, and `validation.issuer_from_chain` allow initial setup without copying CA files to the receiving host. See [CA retrieval](SPEC/03-distribution-api.en.md#ca-retrieval-and-initial-setup).
+- `distribution.ca_endpoint`, `configure client-command`, `configure client --ca-sha256`, and `validation.issuer_from_chain` allow a new client to fetch the pinned trust bundle from a running server. If the server's HTTPS connection uses a different CA, the client needs that CA separately. See [CA retrieval](SPEC/03-distribution-api.en.md#ca-retrieval-and-initial-setup).
   - Pin matching and the after-the-fact verification of the TLS certificate with the pinned CA were checked by unit tests on Windows.
   - The end-to-end test from `configure client` onward is Linux-only and has not been run.
 - Requires Go 1.26.11 or later. The distribution API uses Gin v1.12.0 for routing and shared handling.
@@ -49,7 +48,7 @@ CertPouch currently supports publishing and issuing certificates, HTTPS distribu
 
 ### Authorization and revocation
 
-- In DNS inventory mode, retrieval is authorized when the source IP matches the certificate name in an existing Google Sheets cache. Permissions for other hosts are added with per-client, per-certificate exceptions. See [DNS inventory setup](dns-inventory.en.md).
+- In DNS inventory mode, the default retrieval rule matches the source IP to the certificate name's address in the inventory cache or CSV. Permissions for other hosts are added with per-client, per-certificate exceptions. See [DNS inventory setup](dns-inventory.en.md).
 - `dns fetch` saves a last-success record that can be checked against the cache. `dns fetch --status` shows that state locally. `inventory.max_age` rejects new distribution requests based on an expired inventory. See [cache expiry](dns-inventory.en.md).
 - The distribution authentication mode is selected from `token`, `mtls`, and `ip` with `distribution.auth` and `distribution.clients[].auth`. With `distribution.auth: ip` in inventory mode, hosts not registered in `clients` can fetch by inventory IP match. See [distribution clients and authentication](distribution-clients.en.md).
 - The distribution API can optionally use mTLS. It verifies client certificates against the CA and matches fingerprints to client IDs, while keeping token and IP authorization. See [mTLS](mtls.en.md).

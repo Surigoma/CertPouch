@@ -2,7 +2,7 @@
 
 [日本語](08-inventory-workflow.md)
 
-This chapter is the implementation target that details the [target scope of the overall specification](../../SPEC.md#target-scope). For the commands available today, see [architecture and CLI](01-scope-architecture.en.md); for the gap with the current implementation, see [the end of this chapter](#gap-with-the-current-implementation).
+This chapter is the implementation target that details the [target scope of the overall specification](../../SPEC.md#target-scope). For the commands available today, see [architecture and CLI](01-scope-architecture.en.md); for the current scope, see [the end of this chapter](#current-implementation).
 
 ## Inventory and configuration
 
@@ -108,9 +108,9 @@ The server configuration selects a retrieval restriction for each client. The mo
 
 - Removing only an alias stops new retrieval and renewal of that alias after NSD activation, while the original host name can still be fetched and renewed.
 
-## Gap with the current implementation
+## Current implementation
 
-- `pipeline --watch` provides periodic synchronization.
+- `pipeline --once` synchronizes once, and `pipeline --watch` polls periodically. Webhook triggering is a future extension.
 - The [configuration example](../../configs/server.example.yaml) can set up zone preparation at startup with the dedicated NSD include, and issuance from the inventory.
 - Exclusion from distribution takes effect through the distribution server's periodic reread.
 

@@ -8,7 +8,7 @@
 
 | Setup | Targets | How the inventory is updated |
 | --- | --- | --- |
-| `certificates.targets` omitted | An independent certificate for each inventory name and alias | Only with `pipeline --watch` (see below) |
+| `certificates.targets` omitted | An independent certificate for each inventory name and alias | With `pipeline --once` or `pipeline --watch` |
 | `certificates.targets` listed | Only the listed names | `dns fetch` and the fetch timer can be used too |
 
 ### Issue every inventory name
@@ -16,7 +16,7 @@
 As in the [server configuration example](../configs/server.example.yaml), set the existing CA's certificate, private key, and intermediate chain in `certificates.issuer`, set `validity: "720h"` and `renew_before: "168h"`, and omit `certificates.targets`.
 
 - Names removed from the inventory drop out of renewal, and out of retrieval at the distribution side's next reread (`distribution.refresh_interval`, default 5 seconds).
-- Write the inventory cache only through `pipeline --watch`, which confirms NSD activation.
+- Write the inventory cache through `pipeline --once` or `pipeline --watch`, which confirm NSD activation.
 - Do not point `dns fetch` or a separate fetch timer at the same cache. They update only the inventory, so the distribution side could read a new inventory before DNS is activated.
 
 ### Fix the names
@@ -27,6 +27,8 @@ List the names in `certificates.targets`.
 - Use `certificates.trust_ca_file` for the trusted roots.
 
 ## Run a renewal
+
+Before running `cert renew`, complete the `distribution` settings as well as `certificates`. The command loads the distribution listen address, checks the TLS private key, and validates the configured clients and their credentials. `--dry-run` runs these configuration checks too. The distribution server can be stopped. See [server settings](SPEC/02-configuration.en.md#distribution).
 
 ```sh
 certpouch cert renew --dry-run --config /etc/certpouch/server.yaml
@@ -111,7 +113,7 @@ Preview output:
 
 ## Scheduled renewal with systemd
 
-The [renewal service](../configs/systemd/certpouch-renew.service) and [timer](../configs/systemd/certpouch-renew.timer) run renewal once a day.
+For independent renewal, the [renewal service](../configs/systemd/certpouch-renew.service) and [timer](../configs/systemd/certpouch-renew.timer) run once a day. When `pipeline --watch` already handles renewal for the same configuration, use its built-in renewal schedule.
 
 - Signing runs as root, and only root can read the CA key and passphrase.
 - The distribution store is owned by the `certpouch` user. Issued and published files are saved with the store's owner.

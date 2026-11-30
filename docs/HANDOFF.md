@@ -5,8 +5,7 @@
 ## 着手前に
 
 - `git status --short` で現在の状態を確認する。
-- 作業ツリーにある既存の `.gitignore` 変更と、`.orig/` の移行資料は作業者の管理下にある。
-- 移行資料には本番情報が含まれる可能性があるため、コミットやログ出力の対象にしない。
+- 作業ツリーに移行資料がある場合は、コミットやログ出力の対象にしない。本番情報を含む可能性がある。
 
 現在は、証明書の登録・発行、HTTPS配布、LinuxクライアントでのPull・配置・切り戻し、SheetsまたはCSVからのNSD候補の生成と適用に対応する。操作を始めるときは[QuickStart](quickstart.md)、動作を確認するときは[詳細仕様](SPEC/README.md)を参照する。
 
@@ -16,11 +15,11 @@
 
 - Linuxリリースの `install.sh` と `uninstall.sh` は、バイナリだけを安全に配置・削除する。設定、資格情報、証明書、状態、systemd unitは保持し、管理外ファイルの上書きと変更済みバイナリの削除を既定で拒否する。[Linuxへのインストールと削除](linux-installation.md)
 - サーバー側の配布、Sheets取得、DNS生成、証明書更新は `server.yaml`、取得・配置は `client.yaml` に集約する。[設定コマンド](configure.md)・[設定仕様](SPEC/02-configuration.md)
-  - `server.yaml` は `inventory`・`dns`・`certificates`・`distribution` の4節からなるv2形式だけを読む。v1のトップレベルキーは、移行先を示すエラーで拒否する。
+  - `server.yaml` は v2形式だけを読む。`inventory`・`dns`・`certificates`・`distribution` と任意の `admin` 節を使う。v1のトップレベルキーは、移行先を示すエラーで拒否する。
   - YAMLエラーは値を表示せず、行・列と未知・重複キー名を示す。
   - `configure dns` と `configure server` もv2形式を出力する。
 - `configure client` と `configure server` は、新規ディレクトリに検証済みの初期設定と配置先・公開ストアを作成する。配布サーバーへ渡す資格情報はクライアントトークンのハッシュ。[初期化手順](manual-distribution.md#2-configure-で初期設定を作る)
-- `distribution.ca_endpoint`、`configure client-command`、`configure client --ca-sha256`、`validation.issuer_from_chain` により、取得ホストへCAファイルを配らずに初期設定できる。[CA取得](SPEC/03-distribution-api.md#ca取得と初期設定)
+- `distribution.ca_endpoint`、`configure client-command`、`configure client --ca-sha256`、`validation.issuer_from_chain` により、新しい取得ホストは、稼働中のサーバーからSHA-256固定値で信頼CAを取得できる。配布サーバーへのHTTPS接続に別のCAを使う場合は、そのCAが取得ホストに別途必要になる。[CA取得](SPEC/03-distribution-api.md#ca取得と初期設定)
   - 固定値の照合と、固定したCAによるTLS証明書の事後検証は、Windows上の単体試験で確認した。
   - `configure client` から先の通し試験はLinux限定のため、未実行。
 - Go 1.26.11以降を使う。配布APIのルーティングと共通処理にはGin v1.12.0を使う。
@@ -49,7 +48,7 @@
 
 ### 認可と失効
 
-- DNS台帳モードでは、Google Sheetsの既存キャッシュにある証明書名と接続元IPの一致で取得を認可する。別ホストへの許可は、クライアント・証明書単位の例外設定で追加する。[DNS台帳の設定手順](dns-inventory.md)
+- DNS台帳モードでは、キャッシュまたはCSVで証明書名に対応するIPと接続元IPの一致が既定の取得条件である。別ホストへの許可は、クライアント・証明書単位の例外設定で追加する。[DNS台帳の設定手順](dns-inventory.md)
 - `dns fetch` は、キャッシュと照合できる最終成功記録を保存する。`dns fetch --status` はその状態をローカルで表示する。`inventory.max_age` は、期限切れの台帳による新規配布要求を拒否する。[キャッシュの期限管理](dns-inventory.md)
 - 配布の認証方式は `distribution.auth` と `distribution.clients[].auth` で `token`・`mtls`・`ip` から選べる。台帳モードで `distribution.auth: ip` なら、`clients` に登録していないホストも台帳IP一致で取得できる。[配布クライアントと認証方式](distribution-clients.md)
 - 配布APIはオプションでmTLSを使える。クライアント証明書のCA検証と、クライアントIDへのフィンガープリント照合を行い、従来のトークン・IP認可も維持する。[mTLSの設定](mtls.md)

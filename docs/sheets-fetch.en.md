@@ -5,7 +5,8 @@
 `certpouch dns fetch` reads the DNS inventory, in its existing format, through the Google Sheets API and updates a JSON snapshot.
 
 - Authentication uses `golang.org/x/oauth2/google`, and ranges are fetched with `google.golang.org/api/sheets/v4`. See the [official Sheets client](https://pkg.go.dev/google.golang.org/api/sheets/v4).
-- It never writes to Sheets, applies anything to NSD, or changes distribution settings.
+- The command updates the local cache. A distribution server configured to read that cache can apply the new inventory to authorization on its next refresh.
+- When issuance follows every inventory name, use `pipeline --once` or `pipeline --watch` to fetch and confirm DNS activation before replacing the cache. `dns fetch --status` remains available. See [automated DNS synchronization](dns-sync.en.md#automated-operation-from-sheets).
 
 ## Configuration
 
