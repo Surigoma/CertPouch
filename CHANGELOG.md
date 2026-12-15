@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.5.2](https://github.com/Surigoma/CertPouch/compare/v2.5.1...v2.5.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** bump golang.org/x/net from 0.63.0 to 0.65.0 ([d59aced](https://github.com/Surigoma/CertPouch/commit/d59aced12c72482ab45dd9d92ec232e626949fd9))
+* **deps:** bump golang.org/x/net from 0.63.0 to 0.65.0 ([65bac2b](https://github.com/Surigoma/CertPouch/commit/65bac2be22fe314d49a6eee08b1c7d79b781c58d))
+* **deps:** bump google.golang.org/api from 0.317.0 to 0.318.0 ([bbb7920](https://github.com/Surigoma/CertPouch/commit/bbb79202c84fbc8b73343edc414a8896828c78c2))
+* **deps:** bump google.golang.org/api from 0.317.0 to 0.318.0 ([f6e7439](https://github.com/Surigoma/CertPouch/commit/f6e7439110b6e1757110e66b80b57f5f0935eb52))
+
 ## [2.5.1](https://github.com/Surigoma/CertPouch/compare/v2.5.0...v2.5.1) (2026-11-29)
 
 
