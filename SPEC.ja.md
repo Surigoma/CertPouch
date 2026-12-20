@@ -63,7 +63,7 @@ CLIは `cmd/certpouch` にある。内部パッケージは、YAML設定、HTTPS
 | `certpouch pull --config PATH` | 認可された在庫とローカルの状態を比較し、更新をダウンロード・検証・配置する。`--dry-run` は秘密鍵を取得せず、何も変更せずに予定を表示する。`--bootstrap` は現行世代のない証明書だけを配置し、サービス操作を行わない。まだ存在しないコンテナなどの利用側に使う |
 | `certpouch status --config PATH` | サーバーに接続せず、ローカルの配置状態と同期状態を表示する |
 | `certpouch cert publish --config PATH` | 検証済みのリーフ証明書、秘密鍵、任意の中間チェーンを登録する |
-| `certpouch cert renew --config PATH` | `certificates` 節を使い、未発行の証明書を発行し、期限の近い証明書を更新する。`--dry-run` に対応する |
+| `certpouch cert renew --config PATH` | `certificates` 節を使い、未発行の証明書を発行し、期限の近い証明書やSANがポリシーと一致しない証明書を更新する。`--dry-run` に対応する |
 | `certpouch cert status --config PATH` | 公開済みのリーフ証明書と期限を確認する |
 | `certpouch dns fetch --config PATH` | Sheetsのキャッシュを取得・検証する。`--status` はローカルのキャッシュの状態を読む |
 | `certpouch pipeline --config PATH --once` / `--watch` | Sheets取得、DNS反映の確認、キャッシュ更新、証明書の発行・更新を1回または定期的に実行する |

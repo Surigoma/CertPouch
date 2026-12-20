@@ -2,7 +2,7 @@
 
 [日本語](certificate-renewal.md)
 
-`cert renew` issues certificates that do not exist yet and renews those that are close to expiry, using your existing CA. Verified new generations are registered in the distribution store. The issuance settings live in the `certificates` section of `server.yaml`.
+`cert renew` issues certificates that do not exist yet and renews those that are close to expiry or have a SAN policy mismatch, using your existing CA. Verified new generations are registered in the distribution store. The issuance settings live in the `certificates` section of `server.yaml`.
 
 ## Choosing what to issue
 
@@ -40,7 +40,7 @@ Preview output:
 | Output | Condition |
 | --- | --- |
 | `issue` | Not issued yet |
-| `renew` | Remaining validity is at most `renew_before` |
+| `renew` | Remaining validity is at most `renew_before`, or the current certificate fails only the configured SAN policy |
 | `unchanged` | Anything else |
 
 - The preview does not read the CA private key.
@@ -100,6 +100,7 @@ Preview output:
 ## Issuance and publication behavior
 
 - Each renewal generates a new RSA 2048-bit leaf private key and sets the DNS/IP SANs and the Server Authentication usage.
+- A SAN mismatch triggers reissuance regardless of remaining validity. Failures in other checks, such as the key, issuer, or trust chain, are reported as errors. The existing generation is retained until the new generation has been validated and published.
 - When issuing from the inventory with `certificates.targets` omitted, the SANs contain only the inventory FQDN.
 
 > [!IMPORTANT]

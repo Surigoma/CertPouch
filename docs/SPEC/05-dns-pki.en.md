@@ -119,7 +119,7 @@ The existing private CA is the signer, and certificates are issued with Go's `cr
 ### Renewal flow
 
 1. Load the current certificates and the renewal policy.
-2. Select the targets whose remaining validity is at or below the renewal threshold.
+2. Select unpublished targets, targets whose remaining validity is at or below the renewal threshold, or targets whose current certificate fails only the SAN policy. Report other validation errors as failures for the affected target.
 3. Generate a new RSA leaf key and have the existing CA issue the leaf certificate directly.
 4. Combine the configured intermediates into the chain for distribution.
 5. Verify with the [common validation](04-certificate-deployment.en.md) and the required profile.
