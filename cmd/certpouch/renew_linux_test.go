@@ -161,6 +161,57 @@ certificates:
 	if _, err := storage.PublishIfCurrent(store, name, cfg.Policies[name], current[0].Bundle, time.Now(), oldID); err == nil {
 		t.Fatal("stale renewal replaced a newer generation")
 	}
+	t.Run("SAN policy change", func(t *testing.T) {
+		body, err := os.ReadFile(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated := strings.Replace(string(body), "      expected_ip_sans: [\"192.0.2.10\"]\n", "", 1)
+		if updated == string(body) {
+			t.Fatal("test did not change the SAN policy")
+		}
+		write("server.yaml", []byte(updated))
+		newCfg, err := config.LoadServer(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCurrent := func(want string) {
+			t.Helper()
+			version, _, err := storage.ReadPublicLeaf(store, name)
+			if err != nil || version != want {
+				t.Fatalf("current=%q want=%q err=%v", version, want, err)
+			}
+		}
+		run(true, "renew")
+		assertCurrent(current[0].Version)
+		if err := os.Rename(keyPath, keyPath+".backup"); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := runRenew(t.Context(), []string{"--config", server}, &stdout, &stderr); code == 0 {
+			t.Fatal("renewal succeeded without the signing key")
+		}
+		assertCurrent(current[0].Version)
+		if err := os.Rename(keyPath+".backup", keyPath); err != nil {
+			t.Fatal(err)
+		}
+		run(false, "renew")
+		publications, err := storage.Load(store, newCfg.Policies)
+		if err != nil || len(publications) != 1 || publications[0].Version == current[0].Version {
+			t.Fatalf("SAN renewal did not publish a new generation: %v", err)
+		}
+		if _, err := pki.Validate(publications[0].Bundle, newCfg.Policies[name], time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Equal(publications[0].Bundle.PrivateKeyPEM, current[0].Bundle.PrivateKeyPEM) {
+			t.Fatal("SAN renewal reused the old key")
+		}
+		if _, err := os.Stat(filepath.Join(store, name, "versions", current[0].Version, "certificate.pem")); err != nil {
+			t.Fatal("old generation was lost", err)
+		}
+		run(false, "unchanged")
+		assertCurrent(publications[0].Version)
+	})
 	t.Run("encrypted intermediate", func(t *testing.T) {
 		if _, err := exec.LookPath("openssl"); err != nil {
 			t.Skip("OpenSSL unavailable")

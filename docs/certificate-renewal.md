@@ -2,7 +2,7 @@
 
 [English](certificate-renewal.en.md)
 
-`cert renew` は、既存CAで未発行の証明書を発行し、期限が近い証明書を更新します。検証済みの新しい世代は、配布ストアに登録します。発行条件は `server.yaml` の `certificates` 節に書きます。
+`cert renew` は、既存CAで未発行の証明書を発行し、期限が近い証明書やSANがポリシーと一致しない証明書を更新します。検証済みの新しい世代は、配布ストアに登録します。発行条件は `server.yaml` の `certificates` 節に書きます。
 
 ## 発行対象の選び方
 
@@ -40,7 +40,7 @@ certpouch cert renew --config /etc/certpouch/server.yaml
 | 表示 | 条件 |
 | --- | --- |
 | `issue` | 未発行 |
-| `renew` | 残存期間が `renew_before` 以下 |
+| `renew` | 残存期間が `renew_before` 以下、または現在の証明書のSANだけが設定済みポリシーと不一致 |
 | `unchanged` | それ以外 |
 
 - プレビューはCA秘密鍵を読み込みません。
@@ -100,6 +100,7 @@ certpouch cert renew --config /etc/certpouch/server.yaml
 ## 発行と公開の動作
 
 - 更新ごとに、新しいRSA 2048ビットのリーフ秘密鍵を生成し、DNS/IP SANとServer Authentication用途を設定します。
+- SANの不一致を検出した場合は、残存期間に関係なく再発行します。鍵、発行者、信頼チェーンなどの検証に失敗した場合はエラーとします。新しい世代の検証と公開が完了するまで、既存の世代を保持します。
 - `certificates.targets` を省略して台帳から発行すると、SANは台帳上のFQDNだけになります。
 
 > [!IMPORTANT]

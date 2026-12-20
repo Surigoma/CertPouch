@@ -61,7 +61,7 @@ The CLI lives in `cmd/certpouch`. Internal packages cover YAML configuration, th
 | `certpouch pull --config PATH` | Compares authorized inventory with local state, then downloads, validates, and deploys updates. `--dry-run` previews without fetching private keys or changing anything. `--bootstrap` places only certificates that have no current generation and runs no service action, for consumers such as containers that do not exist yet. |
 | `certpouch status --config PATH` | Reports local deployment and synchronization state without contacting the server. |
 | `certpouch cert publish --config PATH` | Registers a validated leaf certificate, private key, and optional intermediate chain. |
-| `certpouch cert renew --config PATH` | Issues missing certificates and renews expiring ones using the `certificates` section. Supports `--dry-run`. |
+| `certpouch cert renew --config PATH` | Issues missing certificates and renews expiring certificates or those with a SAN policy mismatch using the `certificates` section. Supports `--dry-run`. |
 | `certpouch cert status --config PATH` | Checks published leaf certificates and their expiry. |
 | `certpouch dns fetch --config PATH` | Fetches and validates a Sheets cache. `--status` reads the local cache state. |
 | `certpouch pipeline --config PATH --once` / `--watch` | Fetches Sheets, confirms DNS activation, commits the cache, and reconciles certificates once or periodically. |

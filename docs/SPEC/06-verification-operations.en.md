@@ -26,7 +26,7 @@
 | T13a | First placement | `--bootstrap` places only unplaced certificates and runs no service action or TLS comparison. It does not touch existing generations or incomplete deployments |
 | T14 | Publication | Rejects invalid registered generations and references outside the storage root; concurrent retrieval never mixes generations |
 | T15 | DNS | Forward and reverse zones, serial boundaries, no changes, fetch failure, checkzone failure, reload failure |
-| T16 | Issuance | SANs, keys, validity, chain, serial, renewal threshold, and keeping the old generation when issuance fails |
+| T16 | Issuance | SANs, keys, validity, chain, serial, renewal threshold, reissuance for SAN mismatches, rejection of other validation errors, and keeping the old generation when issuance fails |
 
 Commands:
 

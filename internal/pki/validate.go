@@ -8,10 +8,13 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/netip"
 	"time"
 )
+
+var errSANMismatch = errors.New("certificate SANs do not match policy")
 
 type Bundle struct {
 	CertificatePEM []byte
@@ -77,9 +80,6 @@ func Validate(bundle Bundle, policy Policy, now time.Time) (Validated, error) {
 	if !serverAuth {
 		return Validated{}, fmt.Errorf("certificate lacks server authentication EKU")
 	}
-	if !matchesNames(leaf, policy) {
-		return Validated{}, fmt.Errorf("certificate SANs do not match policy")
-	}
 	if policy.Issuer != nil && !issuedBy(leaf, policy.Issuer) {
 		return Validated{}, fmt.Errorf("certificate does not match expected issuer")
 	}
@@ -116,6 +116,9 @@ func Validate(bundle Bundle, policy Policy, now time.Time) (Validated, error) {
 			matches = matches && intermediate.Equal(path[i+1])
 		}
 		if matches {
+			if !matchesNames(leaf, policy) {
+				return Validated{}, errSANMismatch
+			}
 			return describe(leaf), nil
 		}
 	}

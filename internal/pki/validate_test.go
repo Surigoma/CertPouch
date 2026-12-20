@@ -88,6 +88,16 @@ func TestIssueAndRenewServerCertificates(t *testing.T) {
 			}
 		})
 	}
+	fqdnOnly := hostPolicy
+	fqdnOnly.IPs = nil
+	if _, err := Validate(hostBundle, fqdnOnly, now); err == nil {
+		t.Fatal("publication validation accepted an extra IP SAN")
+	}
+	for _, at := range []time.Time{now, now.Add(validity)} {
+		if due, err := RenewalDue(hostBundle, fqdnOnly, at, time.Hour); err != nil || !due {
+			t.Fatalf("SAN mismatch at %v: due=%v err=%v", at, due, err)
+		}
+	}
 	mismatched := hostBundle
 	mismatched.PrivateKeyPEM = aliasBundle.PrivateKeyPEM
 	if _, err := RenewalDue(mismatched, hostPolicy, now.Add(validity), time.Hour); err == nil {
@@ -256,6 +266,29 @@ func TestValidate(t *testing.T) {
 			tc.alter(&b, &p)
 			if _, err := Validate(b, p, tc.at); err == nil {
 				t.Fatal("invalid bundle accepted")
+			}
+		})
+	}
+	changedPolicy := policy
+	changedPolicy.DNS = []string{"other.example.internal"}
+	if due, err := RenewalDue(bundle, changedPolicy, now, time.Minute); err != nil || !due {
+		t.Fatalf("DNS SAN mismatch: due=%v err=%v", due, err)
+	}
+	for _, tc := range []struct {
+		name  string
+		alter func(*Bundle, *Policy)
+	}{
+		{"wrong key", func(b *Bundle, _ *Policy) { b.PrivateKeyPEM = keyPEM(issuerKey) }},
+		{"wrong issuer", func(_ *Bundle, p *Policy) { p.Issuer = root }},
+		{"untrusted root", func(_ *Bundle, p *Policy) { p.Roots = x509.NewCertPool() }},
+		{"missing intermediate", func(b *Bundle, _ *Policy) { b.ChainPEM = nil }},
+		{"missing EKU", func(b *Bundle, _ *Policy) { b.CertificatePEM = withoutEKU }},
+	} {
+		t.Run("SAN mismatch and "+tc.name, func(t *testing.T) {
+			b, p := bundle, changedPolicy
+			tc.alter(&b, &p)
+			if due, err := RenewalDue(b, p, now, time.Minute); err == nil || due {
+				t.Fatalf("invalid bundle selected for renewal: due=%v err=%v", due, err)
 			}
 		})
 	}
