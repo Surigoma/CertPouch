@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.5.3](https://github.com/Surigoma/CertPouch/compare/v2.5.2...v2.5.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **pki:** reissue certificates on SAN policy mismatch ([42bc705](https://github.com/Surigoma/CertPouch/commit/42bc705a416b0296d712964e020863a12a5a5516))
+* **pki:** reissue certificates on SAN policy mismatch ([aed41f6](https://github.com/Surigoma/CertPouch/commit/aed41f6ef0dc41e2db39bc4bfeacd99efe559a6b))
+
 ## [2.5.2](https://github.com/Surigoma/CertPouch/compare/v2.5.1...v2.5.2) (2026-12-15)
 
 
