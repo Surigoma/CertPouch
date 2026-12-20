@@ -1,7 +1,12 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,11 +104,73 @@ certificates:
 		{"invalid command timeout", base + strings.Replace(command, "10s", "0s", 1), "must be a positive duration"},
 		{"invalid verification timeout", base + strings.Replace(command, "2s", "3m", 1), "must be between 1s and 2m"},
 		{"overlapping deployments", base + fmt.Sprintf("  - {name: other.example.internal, destination: %q}\n", filepath.Join(dest, "other")), "destinations must not overlap"},
+		{"duplicate target name", base + fmt.Sprintf("  - {name: %q, destination: %q}\n", name, filepath.Join(dir, "other")), "unique name"},
+		{"relative destination", strings.Replace(base, fmt.Sprintf("destination: %q", dest), "destination: relative", 1), "absolute destination"},
+		{"root destination", strings.Replace(base, fmt.Sprintf("destination: %q", dest), fmt.Sprintf("destination: %q", filepath.VolumeName(dest)+string(filepath.Separator)), 1), "filesystem root"},
+		{"empty target list", strings.Split(base, "certificates:")[0] + "certificates: []\n", "configure at least one certificate"},
+		{"unknown auth", strings.Replace(base, "client: {", "client: {auth: unknown, ", 1), "client.auth must be"},
+		{"IP mode with token", strings.Replace(base, "client: {", "client: {auth: ip, ", 1), "token_file is incompatible"},
+		{"IP mode with TLS key", strings.Replace(ipConfig, "auth: ip", "auth: ip, tls_private_key: key.pem", 1), "incompatible with client TLS credentials"},
+		{"relative trust CA", strings.Replace(base, fmt.Sprintf("trust_ca_file: %q", issuer), "trust_ca_file: ca.pem", 1), "paths must be absolute"},
+		{"relative state path", strings.Replace(base, fmt.Sprintf("state_dir: %q", state), "state_dir: state", 1), "paths must be absolute"},
+		{"missing validation CA", strings.Replace(base, fmt.Sprintf("trust_ca_file: %q", issuer), fmt.Sprintf("trust_ca_file: %q", filepath.Join(dir, "missing.pem")), 1), "load certificate validation CA"},
+		{"service action absent", base + "    service: {unit: web.service}\n", "requires unit and action"},
+		{"TLS address absent", base + "    service: {unit: web.service, action: reload, verify_tls: {server_name: web.example.internal}}\n", "requires address and server_name"},
+		{"NUL in command argument", base + "    command: {args: [app, \"\\0\"]}\n", "cannot contain NUL"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeConfig(t, tc.config)
 			if _, err := LoadLocalClient(path); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("LoadLocalClient error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, config, want string }{
+		{"relative network CA", strings.Replace(ipConfig, fmt.Sprintf("ca_file: %q", issuer), "ca_file: ca.pem", 1), "TLS CA and token paths must be absolute"},
+		{"missing network CA", strings.Replace(ipConfig, fmt.Sprintf("ca_file: %q", issuer), fmt.Sprintf("ca_file: %q", filepath.Join(dir, "missing.pem")), 1), "load TLS CA"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeConfig(t, tc.config)
+			if cfg, err := LoadClient(path); err == nil || !strings.Contains(err.Error(), tc.want) || cfg.TLSRoots != nil || len(cfg.Targets) != 0 {
+				t.Fatalf("expected rejected configuration: %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadTLSClientCertificate(t *testing.T) {
+	pub, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, pub, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cert, key, invalid := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"), filepath.Join(dir, "invalid.pem")
+	for path, data := range map[string][]byte{cert: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), key: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), invalid: []byte("invalid")} {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := loadTLSClientCertificate(cert, key); err != nil || got == nil || len(got.Certificate) != 1 || !slices.Equal(got.Certificate[0], der) {
+		t.Fatalf("valid mTLS pair rejected: %v", err)
+	}
+	missing := filepath.Join(dir, "missing.pem")
+	for _, tc := range []struct{ name, cert, key, want string }{
+		{"missing certificate", missing, key, "read mTLS client certificate"},
+		{"missing key", cert, missing, "read mTLS client key"},
+		{"invalid pair", cert, invalid, "invalid mTLS client certificate and key pair"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := loadTLSClientCertificate(tc.cert, tc.key); got != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("invalid mTLS pair: %v", err)
 			}
 		})
 	}

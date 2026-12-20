@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -63,13 +64,18 @@ func TestApplyVerifiedRelease(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		label     string
-		latest    string
-		badDigest bool
-		locked    bool
-		managed   bool
-		tampered  bool
-		update    bool
+		label          string
+		latest         string
+		badDigest      bool
+		locked         bool
+		managed        bool
+		tampered       bool
+		update         bool
+		badArchive     bool
+		unsafePrevious bool
+		unsafeBinary   bool
+		unsafeParent   bool
+		wrongVersion   bool
 	}{
 		{label: "update", latest: newVersion, update: true},
 		{label: "managed update", latest: newVersion, managed: true, update: true},
@@ -78,6 +84,11 @@ func TestApplyVerifiedRelease(t *testing.T) {
 		{label: "checksum failure", latest: newVersion, badDigest: true},
 		{label: "concurrent update", latest: newVersion, locked: true},
 		{label: "no downgrade", latest: "v0.1.0"},
+		{label: "bad archive contents", latest: newVersion, badArchive: true},
+		{label: "unsafe previous link", latest: newVersion, unsafePrevious: true},
+		{label: "writable executable", latest: newVersion, unsafeBinary: true},
+		{label: "writable executable directory", latest: newVersion, unsafeParent: true},
+		{label: "wrong executable version", latest: "v0.11.0", wrongVersion: true},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			folder := t.TempDir()
@@ -112,6 +123,21 @@ func TestApplyVerifiedRelease(t *testing.T) {
 			if err := os.WriteFile(path, original, 0700); err != nil {
 				t.Fatal(err)
 			}
+			if tc.unsafeBinary {
+				if err := os.Chmod(path, 0777); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.unsafeParent {
+				if err := os.Chmod(filepath.Dir(path), 0777); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.unsafePrevious {
+				if err := os.Symlink(path, path+".previous"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			running, err := os.Stat(path)
 			if err != nil {
 				t.Fatal(err)
@@ -123,28 +149,32 @@ func TestApplyVerifiedRelease(t *testing.T) {
 				}
 				defer guard.Close()
 			}
+			payload := compressed.String()
+			if tc.badArchive {
+				payload = "invalid archive"
+			}
 			g := github{client: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
 				switch r.URL.String() {
 				case latestURL:
 					return testResponse(http.StatusOK, fmt.Sprintf(`{"tag_name":%q}`, tc.latest)), nil
-				case downloadURL + newVersion + "/SHA256SUMS":
-					if !tc.update && !tc.badDigest {
+				case downloadURL + tc.latest + "/SHA256SUMS":
+					if !tc.update && !tc.badDigest && !tc.badArchive && !tc.unsafePrevious && !tc.wrongVersion {
 						t.Fatal("download attempted when no update should be installed")
 					}
-					hash := sha256.Sum256(compressed.Bytes())
+					hash := sha256.Sum256([]byte(payload))
 					if tc.badDigest {
 						hash[0] ^= 0xff
 					}
 					return testResponse(http.StatusOK, fmt.Sprintf("%x  %s.tar.gz\n", hash, name)), nil
-				case downloadURL + newVersion + "/" + name + ".tar.gz":
-					return testResponse(http.StatusOK, compressed.String()), nil
+				case downloadURL + tc.latest + "/" + name + ".tar.gz":
+					return testResponse(http.StatusOK, payload), nil
 				default:
 					t.Fatalf("unexpected request to %s", r.URL)
 					return nil, nil
 				}
 			})}}
 			if _, changed, err := g.apply(t.Context(), path, running, oldVersion); changed != tc.update ||
-				(err != nil) != (tc.badDigest || tc.locked || tc.tampered) {
+				(err != nil) != (tc.badDigest || tc.locked || tc.tampered || tc.badArchive || tc.unsafePrevious || tc.unsafeBinary || tc.unsafeParent || tc.wrongVersion) {
 				t.Fatalf("update result = %t, %v", changed, err)
 			}
 			got, err := os.ReadFile(path)
@@ -181,6 +211,113 @@ func TestApplyVerifiedRelease(t *testing.T) {
 			}
 			if leftovers, _ := filepath.Glob(filepath.Join(data, ".certpouch-update-*")); len(leftovers) != 0 {
 				t.Fatalf("staging directories were left behind: %v", leftovers)
+			}
+		})
+	}
+}
+
+func TestExtractReleaseRejectsUnsafeMembers(t *testing.T) {
+	const member = "release/certpouch"
+	for _, tc := range []struct {
+		name, want string
+		headers    []tar.Header
+		existing   bool
+	}{
+		{"missing", "no bounded executable", []tar.Header{{Name: "other", Typeflag: tar.TypeReg, Size: 1}}, false},
+		{"symlink", "invalid executable member", []tar.Header{{Name: member, Typeflag: tar.TypeSymlink, Linkname: "../outside"}}, false},
+		{"empty", "invalid executable member", []tar.Header{{Name: member, Typeflag: tar.TypeReg}}, false},
+		{"duplicate", "invalid executable member", []tar.Header{{Name: member, Typeflag: tar.TypeReg, Size: 1}, {Name: member, Typeflag: tar.TypeReg, Size: 1}}, false},
+		{"existing destination", "file exists", []tar.Header{{Name: member, Typeflag: tar.TypeReg, Size: 1}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			gz := gzip.NewWriter(&buf)
+			tw := tar.NewWriter(gz)
+			for _, h := range tc.headers {
+				if err := tw.WriteHeader(&h); err != nil {
+					t.Fatal(err)
+				}
+				if h.Size > 0 {
+					if _, err := tw.Write(bytes.Repeat([]byte{'x'}, int(h.Size))); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := gz.Close(); err != nil {
+				t.Fatal(err)
+			}
+			dest := filepath.Join(t.TempDir(), "binary")
+			if tc.existing {
+				if err := os.WriteFile(dest, []byte("original"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := extractExecutable(&buf, member, dest, 0700); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("invalid archive accepted: %v", err)
+			}
+			if tc.existing {
+				if got, err := os.ReadFile(dest); err != nil || string(got) != "original" {
+					t.Fatalf("existing file overwritten: %q %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestManagedInstallRejectsMalformedManifest(t *testing.T) {
+	for _, tc := range []struct {
+		name, want                              string
+		mutate                                  func(string, string) string
+		unsafeDir, unsafeManifest, unsafeScript bool
+	}{
+		{name: "duplicate field", want: "invalid CertPouch install manifest", mutate: func(s, _ string) string { return s + "format=1\n" }},
+		{name: "wrong binary", want: "invalid CertPouch install manifest", mutate: func(s, bin string) string { return strings.Replace(s, bin, bin+"-other", 1) }},
+		{name: "writable data", want: "data directory", unsafeDir: true},
+		{name: "writable manifest", want: "invalid CertPouch install manifest", unsafeManifest: true},
+		{name: "unsafe uninstaller", want: "uninstaller path is unsafe", unsafeScript: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			binary := filepath.Join(dir, "certpouch")
+			data := filepath.Join(dir, "data")
+			if err := os.Mkdir(data, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(binary, []byte("original"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			script := filepath.Join(data, "uninstall.sh")
+			manifest := filepath.Join(data, manifestName)
+			body := fmt.Sprintf("format=1\nbinary=%s\nsha256=%x\nuninstaller=%s\n", binary, sha256.Sum256([]byte("original")), script)
+			if tc.mutate != nil {
+				body = tc.mutate(body, binary)
+			}
+			if err := os.WriteFile(manifest, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.unsafeDir {
+				if err := os.Chmod(data, 0777); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.unsafeManifest {
+				if err := os.Chmod(manifest, 0666); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.unsafeScript {
+				if err := os.Symlink(binary, script); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, err := loadManagedInstall(data, binary); got != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("unsafe manifest accepted: %v", err)
+			}
+			if got, err := os.ReadFile(binary); err != nil || string(got) != "original" {
+				t.Fatalf("binary changed: %q %v", got, err)
 			}
 		})
 	}

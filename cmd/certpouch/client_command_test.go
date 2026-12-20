@@ -89,6 +89,22 @@ distribution:
 		!strings.Contains(stdout.String(), "--id CLIENT_ID") || !strings.Contains(stderr.String(), "Replace CLIENT_ID") {
 		t.Fatalf("placeholders: exit %d: %s %s", code, &stdout, &stderr)
 	}
+	if code := run("client-command", "--config", serverConfig(true), "--url", server.URL, "--action", "reload"); code != 0 || !strings.Contains(stdout.String(), "--action reload") {
+		t.Fatalf("client command ignored requested action: %d %s", code, &stderr)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"client-command"}, "Usage:"},
+		{[]string{"client-command", "--config", serverConfig(true), "--url", server.URL, "--out", "relative"}, "Usage:"},
+		{[]string{"client-command", "--config", serverConfig(true), "--url", server.URL, "--action", "start"}, "invalid --id"},
+		{[]string{"client-command", "--config", serverConfig(true), "--url", server.URL, "--id", "../escape"}, "invalid --id"},
+	} {
+		if code := run(tc.args...); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.want) {
+			t.Fatalf("invalid client command arguments accepted: %d %s", code, &stderr)
+		}
+	}
 	if code := run("client-command", "--config", serverConfig(true), "--url", "http://example.test"); code != 2 {
 		t.Fatalf("plain HTTP URL accepted: %d", code)
 	}

@@ -95,6 +95,204 @@ func TestInstallRollback(t *testing.T) {
 	}
 }
 
+func TestInstallRejectsInvalidTransactionWithoutActivation(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		prepare    func(*testing.T, string)
+		version    string
+		cancel     bool
+	}{
+		{"invalid version", "invalid version", nil, "../outside", false},
+		{"canceled request", "context canceled", nil, strings.Repeat("b", 32), true},
+		{"existing generation", "already exists", func(t *testing.T, dest string) {
+			if err := os.MkdirAll(filepath.Join(dest, "versions", strings.Repeat("b", 32)), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}, strings.Repeat("b", 32), false},
+		{"unsafe current", "outside managed generations", func(t *testing.T, dest string) {
+			if err := os.Remove(filepath.Join(dest, "current")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("../outside", filepath.Join(dest, "current")); err != nil {
+				t.Fatal(err)
+			}
+		}, strings.Repeat("b", 32), false},
+		{"obstructed recovery record", "file exists", func(t *testing.T, dest string) {
+			if err := os.WriteFile(filepath.Join(dest, ".pull-lock", "recovery"), []byte("unexpected"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}, strings.Repeat("b", 32), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dest := t.TempDir()
+			opts := Options{Destination: dest, UID: -1, GID: -1, CertificateMode: 0644, PrivateKeyMode: 0600}
+			s, err := Begin(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			old := strings.Repeat("a", 32)
+			bundle := pki.Bundle{CertificatePEM: []byte("leaf"), PrivateKeyPEM: []byte("key")}
+			if err := s.Install(t.Context(), old, bundle, func(context.Context) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if tc.prepare != nil {
+				tc.prepare(t, dest)
+			}
+			before, err := os.Readlink(filepath.Join(dest, "current"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			err = s.Install(ctx, tc.version, bundle, func(context.Context) error { t.Error("invalid transaction invoked service"); return nil })
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("install error=%v want %q", err, tc.want)
+			}
+			if current, err := os.Readlink(filepath.Join(dest, "current")); err != nil || current != before {
+				t.Fatalf("rejected install changed current: %q %v", current, err)
+			}
+		})
+	}
+}
+
+func TestRollbackFailureRetainsRecoveryRecord(t *testing.T) {
+	dest := t.TempDir()
+	opts := Options{Destination: dest, UID: -1, GID: -1, CertificateMode: 0644, PrivateKeyMode: 0600}
+	s, err := Begin(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, next := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	if err := s.Install(t.Context(), old, pki.Bundle{}, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("injected service failure")
+	if err := s.Install(t.Context(), next, pki.Bundle{}, func(context.Context) error { return failure }); !errors.Is(err, failure) || !strings.Contains(err.Error(), "reapply previous generation") {
+		t.Fatalf("rollback failure: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	current, err := currentTarget(dest)
+	if err != nil || current != filepath.Join("versions", old) {
+		t.Fatalf("rollback did not restore link: %q %v", current, err)
+	}
+	record := filepath.Join(dest, ".pull-lock", "recovery")
+	if _, err := os.Stat(record); err != nil {
+		t.Fatalf("rollback failure lost recovery record: %v", err)
+	}
+	if _, err := BeginRecovering(t.Context(), opts, func(context.Context) error { return failure }); err == nil || !strings.Contains(err.Error(), "reapply previous generation") {
+		t.Fatalf("failed recovery not reported: %v", err)
+	}
+	if _, err := os.Stat(record); err != nil {
+		t.Fatalf("failed recovery lost record: %v", err)
+	}
+	resumed, err := BeginRecovering(t.Context(), opts, func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resumed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatalf("successful recovery retained record: %v", err)
+	}
+}
+
+func TestDeploymentPreflightRejectsUnsafeDirectory(t *testing.T) {
+	dir := t.TempDir()
+	unsafe := filepath.Join(dir, "writable")
+	if err := os.Mkdir(unsafe, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(unsafe, 0777); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, want string }{{"relative", "invalid deployment destination"}, {"/", "invalid deployment destination"}, {unsafe, "writable only by its owner"}, {file, "regular directory"}, {filepath.Join(dir, "missing"), "no such file"}} {
+		if s, err := Begin(Options{Destination: tc.path}); s != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("unsafe destination accepted: %v", err)
+		}
+	}
+	if s, err := BeginRecovering(t.Context(), Options{Destination: dir}, nil); s != nil || err == nil {
+		t.Fatal("recovery without activation callback accepted")
+	}
+}
+
+func TestRecoveryRejectsUnexpectedTransactionContents(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		setup      func(*testing.T, string, string, string)
+		canceled   bool
+	}{
+		{"canceled recovery", "context canceled", nil, true},
+		{"unexpected temporary regular file", "unexpected temporary recovery file", func(t *testing.T, _, lock, _ string) {
+			if err := os.WriteFile(filepath.Join(lock, "next"), []byte("unmanaged"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"unmanaged file in interrupted generation", "directory not empty", func(t *testing.T, dest, _, next string) {
+			if err := os.WriteFile(filepath.Join(dest, next, "custom"), []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dest := t.TempDir()
+			opts := Options{Destination: dest, UID: -1, GID: -1, CertificateMode: 0644, PrivateKeyMode: 0600}
+			s, err := Begin(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, next := strings.Repeat("a", 32), strings.Repeat("b", 32)
+			oldTarget, nextTarget := filepath.Join("versions", old), filepath.Join("versions", next)
+			apply := func(context.Context) error { return nil }
+			if err := s.Install(t.Context(), old, pki.Bundle{}, apply); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.stage(next, pki.Bundle{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeSynced(filepath.Join(s.lock, "recovery"), []byte(oldTarget+"\n"+nextTarget+"\n"), 0600, -1, -1); err != nil {
+				t.Fatal(err)
+			}
+			if err := switchCurrent(dest, s.lock, nextTarget); err != nil {
+				t.Fatal(err)
+			}
+			if tc.setup != nil {
+				tc.setup(t, dest, s.lock, nextTarget)
+			}
+			s.preserve = true
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			if recovered, err := BeginRecovering(ctx, opts, apply); recovered != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("unsafe recovery accepted: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(dest, ".pull-lock", "recovery")); err != nil {
+				t.Fatalf("recovery record lost: %v", err)
+			}
+			if tc.name == "unmanaged file in interrupted generation" {
+				if got, err := os.ReadFile(filepath.Join(dest, nextTarget, "custom")); err != nil || string(got) != "keep" {
+					t.Fatalf("unmanaged file changed: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestInitialFailurePreservesRecoveryMarker(t *testing.T) {
 	dest := t.TempDir()
 	options := Options{Destination: dest, UID: -1, GID: -1, CertificateMode: 0644, PrivateKeyMode: 0600}

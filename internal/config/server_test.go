@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"net/netip"
 	"os"
@@ -13,6 +14,89 @@ import (
 	"github.com/Surigoma/CertPouch/internal/dns"
 	"github.com/Surigoma/CertPouch/internal/pki"
 )
+
+func TestLoadServerCAEndpoint(t *testing.T) {
+	ca := writeTestIssuer(t)
+	caPEM, err := os.ReadFile(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	key := filepath.Join(dir, "listener.key")
+	if err := os.WriteFile(key, []byte("test placeholder"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	trust := filepath.Join(dir, "trust.pem")
+	path := filepath.Join(dir, "server.yaml")
+	for _, tc := range []struct {
+		name, setting string
+		bundle        []byte
+		wantEnabled   bool
+		wantError     string
+	}{
+		{"disabled by default", "", caPEM, false, ""},
+		{"explicitly disabled", "  ca_endpoint: false\n", caPEM, false, ""},
+		{"enabled", "  ca_endpoint: true\n", caPEM, true, ""},
+		{"mixed certificate and key", "  ca_endpoint: true\n", bytes.Join([][]byte{caPEM, []byte("-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n")}, nil), false, "only PEM certificates"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(trust, tc.bundle, 0600); err != nil {
+				t.Fatal(err)
+			}
+			body := fmt.Sprintf(`distribution:
+  listen: "127.0.0.1:8443"
+%s  tls: {certificate_file: %q, private_key_file: %q}
+certificates:
+  store_dir: %q
+  trust_ca_file: %q
+`, tc.setting, ca, key, dir, trust)
+			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := LoadServer(path)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || len(cfg.CABundle) != 0 {
+					t.Fatalf("expected safe configuration rejection: %v", err)
+				}
+				if certs, err := DistributionCA(path); err == nil || len(certs) != 0 || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("client-command CA lookup accepted invalid trust material: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			certs, err := DistributionCA(path)
+			if tc.wantEnabled {
+				if !bytes.Equal(cfg.CABundle, caPEM) || err != nil || len(certs) != 1 {
+					t.Fatalf("enabled CA endpoint or lookup: %v", err)
+				}
+			} else if cfg.CABundle != nil || err == nil || len(certs) != 0 {
+				t.Fatalf("disabled CA endpoint or lookup exposed a bundle: %v", err)
+			}
+		})
+	}
+}
+
+func TestDistributionCARejectsInvalidPaths(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.yaml")
+	for _, tc := range []struct {
+		name, trust, want string
+	}{
+		{"relative", "trust.pem", "must be an absolute path"},
+		{"missing", filepath.Join(t.TempDir(), "missing.pem"), "read certificates.trust_ca_file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fmt.Sprintf("distribution: {ca_endpoint: true}\ncertificates: {trust_ca_file: %q}\n", tc.trust)
+			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if certs, err := DistributionCA(path); err == nil || !strings.Contains(err.Error(), tc.want) || len(certs) != 0 {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
 
 func TestInventoryRefreshIsolatesDeletionsAndKeepsStartupCredentials(t *testing.T) {
 	dir := t.TempDir()
@@ -222,6 +306,57 @@ func TestInventoryAccessModes(t *testing.T) {
 	}
 }
 
+func TestRejectUnsafeInventoryAccessCombinations(t *testing.T) {
+	const web = "web.example.test"
+	const other = "other.example.test"
+	inventory, err := dns.NewInventory([]dns.Record{{Name: web, Type: "A", Value: "192.0.2.10"}, {Name: other, Type: "A", Value: "192.0.2.11"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies := map[string]pki.Policy{web: {}, other: {}}
+	for _, tc := range []struct {
+		name    string
+		doc     clientDocument
+		dynamic bool
+		want    string
+	}{
+		{"unknown mode", clientDocument{InventoryAccess: "invalid"}, false, "invalid inventory_access"},
+		{"names without assignments", clientDocument{InventoryAccess: "names"}, false, "allowed_certificates is required"},
+		{"IP with names", clientDocument{InventoryAccess: "ip", AllowedCertificates: []string{web}}, false, "allowed_certificates is required only"},
+		{"names with override", clientDocument{InventoryAccess: "names", AllowedCertificates: []string{web}, Overrides: map[string][]string{web: {other}}}, false, "requires IP matching"},
+		{"duplicate assignment", clientDocument{InventoryAccess: "names", AllowedCertificates: []string{web, web}}, false, "invalid or duplicate"},
+		{"unknown fixed override", clientDocument{Overrides: map[string][]string{"missing.example.test": {web}}}, false, "unconfigured certificate"},
+		{"override outside names", clientDocument{InventoryAccess: "ip_and_names", AllowedCertificates: []string{web}, Overrides: map[string][]string{other: {web}}}, false, "outside allowed_certificates"},
+		{"malformed dynamic override", clientDocument{Overrides: map[string][]string{"bad_name.example.test": {web}}}, true, "invalid inventory certificate access override"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rules, err := tc.doc.inventoryRules(policies, inventory, tc.dynamic); rules != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("unsafe rules returned: %v, %v", rules, err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name      string
+		doc       clientDocument
+		inventory *dns.Inventory
+		want      string
+	}{
+		{"unknown auth", clientDocument{Auth: "unknown"}, nil, "auth must be"},
+		{"static IP in inventory mode", clientDocument{AllowedIPs: []string{"192.0.2.10"}}, &inventory, "allowed_ips is incompatible"},
+		{"IP auth names only", clientDocument{Auth: distribution.AuthIP, InventoryAccess: "names", AllowedCertificates: []string{web}}, &inventory, "auth ip requires"},
+		{"inventory mode without inventory", clientDocument{InventoryAccess: "all"}, nil, "require inventory.cache_file"},
+		{"invalid IP", clientDocument{AllowedIPs: []string{"invalid"}}, nil, "invalid allowed IP"},
+		{"unknown static name", clientDocument{AllowedCertificates: []string{"missing.example.test"}}, nil, "unconfigured certificate"},
+		{"missing token hash", clientDocument{TokenHashFile: filepath.Join(t.TempDir(), "missing")}, nil, "read token hash file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := tc.doc.client(policies, tc.inventory, false); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("unsafe client configuration accepted: %v", err)
+			}
+		})
+	}
+}
+
 func TestDecodeServerRejectsInvalidYAMLWithoutDisclosingValues(t *testing.T) {
 	for name, tc := range map[string]struct{ input, want string }{
 		"unknown key":               {"distribution:\n  listen: ':8443'\n  unexpected: true\n", `line 3, column 3: unknown field "unexpected"`},
@@ -299,6 +434,22 @@ certificates:
 	ipClients := func(entry string) string {
 		return strings.Replace(body, "certificates:\n", "  auth: ip\n  clients:\n    - {id: node, enabled: true, "+entry+"}\ncertificates:\n", 1)
 	}
+	clientCA := func(path string) string {
+		return strings.Replace(body, "private_key_file: "+fmt.Sprintf("%q", key), fmt.Sprintf("private_key_file: %q, client_ca: %q", key, path), 1)
+	}
+	withClient := func(config, entry string) string {
+		return strings.Replace(config, "certificates:\n", "  clients:\n    - {id: node, enabled: true, "+entry+"}\ncertificates:\n", 1)
+	}
+	missing := filepath.Join(dir, "missing")
+	hash := filepath.Join(dir, "invalid.sha256")
+	if err := os.WriteFile(hash, []byte(strings.Repeat("A", 64)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	validHash := filepath.Join(dir, "valid.sha256")
+	if err := os.WriteFile(validHash, []byte(strings.Repeat("a", 64)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := strings.Repeat("b", 64)
 	tests := []struct {
 		name, config, want string
 	}{
@@ -318,6 +469,21 @@ certificates:
 		{"revocation refresh without file", strings.Replace(body, "  tls:", "  revocation_refresh: 1s\n  tls:", 1), "revocation_refresh requires distribution.revocation_file"},
 		{"duplicate certificate names", body + "  targets:\n" + fmt.Sprintf(first+first, ca, ca), "duplicate certificates.targets[1].name"},
 		{"issuer without inventory", body + fmt.Sprintf("  issuer: {certificate_file: %q}\n", ca), "requires inventory.cache_file or inventory.csv_files"},
+		{"IP default with TLS client CA", strings.Replace(clientCA(ca), "  tls:", "  auth: ip\n  tls:", 1), "auth ip is incompatible"},
+		{"invalid TLS client CA", clientCA(badCA), "load distribution.tls.client_ca"},
+		{"missing trust CA", strings.Replace(body, fmt.Sprintf("trust_ca_file: %q", ca), fmt.Sprintf("trust_ca_file: %q", missing), 1), "read certificates.trust_ca_file"},
+		{"relative revocation path", strings.Replace(body, "  tls:", "  revocation_file: relative.yaml\n  tls:", 1), "revocation_file must be an absolute path"},
+		{"fast revocation refresh", strings.Replace(body, "  tls:", fmt.Sprintf("  revocation_file: %q\n  revocation_refresh: 1ms\n  tls:", missing), 1), "revocation_refresh must be a duration"},
+		{"missing target issuer", body + "  targets:\n" + fmt.Sprintf(first, missing), "read issuer certificate"},
+		{"invalid target issuer PEM", body + "  targets:\n" + fmt.Sprintf(first, badCA), "expected one issuer PEM certificate"},
+		{"invalid DNS SAN", body + fmt.Sprintf("  targets: [{name: web.example.test, issuer_certificate: %q, expected_dns_sans: ['*.example.test']}]\n", ca), "invalid expected DNS SAN"},
+		{"invalid IP SAN", body + fmt.Sprintf("  targets: [{name: web.example.test, issuer_certificate: %q, expected_ip_sans: [invalid]}]\n", ca), "invalid expected IP SAN"},
+		{"mTLS client without TLS CA", withClient(body, "auth: mtls"), "auth mtls requires"},
+		{"IP client with TLS CA", withClient(clientCA(ca), "auth: ip"), "auth ip is incompatible"},
+		{"mTLS fingerprint missing", withClient(clientCA(ca), "auth: mtls, allowed_ips: [192.0.2.10]"), "requires an allowed client certificate fingerprint"},
+		{"uppercase token hash", withClient(body, fmt.Sprintf("token_hash_file: %q, allowed_ips: [192.0.2.10]", hash)), "lowercase SHA-256 token hash"},
+		{"mTLS fingerprint without TLS CA", withClient(body, fmt.Sprintf("token_hash_file: %q, client_certificate_sha256: [%s], allowed_ips: [192.0.2.10]", validHash, fingerprint)), "client_certificate_sha256 requires"},
+		{"duplicate mTLS fingerprint", withClient(clientCA(ca), fmt.Sprintf("auth: mtls, client_certificate_sha256: [%s, %s], allowed_ips: [192.0.2.10]", fingerprint, fingerprint)), "duplicate client certificate fingerprint"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

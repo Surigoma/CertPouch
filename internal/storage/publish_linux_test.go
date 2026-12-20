@@ -112,6 +112,20 @@ func TestPublishPreservesCurrentOnValidationFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 			}},
+			{name: "certificate location is regular file", want: "private regular directory", setup: func(t *testing.T, path string) {
+				if err := os.WriteFile(filepath.Join(path, name), []byte("existing"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}},
+			{name: "current is regular file", want: "invalid argument", setup: func(t *testing.T, path string) {
+				subdir := filepath.Join(path, name)
+				if err := os.Mkdir(subdir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(subdir, "current"), []byte("unmanaged"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				path := tc.storePath
@@ -125,6 +139,12 @@ func TestPublishPreservesCurrentOnValidationFailure(t *testing.T) {
 				if _, err := Publish(path, name, policy, bundle, now); err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("Publish error = %v, want %q", err, tc.want)
 				}
+				if tc.name == "certificate location is regular file" {
+					if got, err := os.ReadFile(filepath.Join(path, name)); err != nil || string(got) != "existing" {
+						t.Fatalf("certificate file changed: %v", err)
+					}
+					return
+				}
 				if _, err := os.Lstat(filepath.Join(path, name, "versions")); !os.IsNotExist(err) {
 					t.Fatalf("rejected publication created a generation: %v", err)
 				}
@@ -132,6 +152,39 @@ func TestPublishPreservesCurrentOnValidationFailure(t *testing.T) {
 		}
 		if _, err := PublishIfCurrent(dir, name, policy, bundle, now, "invalid"); err == nil || !strings.Contains(err.Error(), "invalid expected generation") {
 			t.Fatalf("invalid expected generation error = %v", err)
+		}
+		for _, tc := range []struct {
+			name string
+			mode os.FileMode
+		}{{"non-directory versions", 0600}, {"public versions directory", 0755}} {
+			t.Run(tc.name, func(t *testing.T) {
+				store := t.TempDir()
+				if err := os.Chmod(store, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(filepath.Join(store, name), 0700); err != nil {
+					t.Fatal(err)
+				}
+				versions := filepath.Join(store, name, "versions")
+				if tc.mode == 0600 {
+					if err := os.WriteFile(versions, []byte("unmanaged"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if err := os.Mkdir(versions, tc.mode); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chmod(versions, tc.mode); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if v, err := Publish(store, name, policy, bundle, now); v != "" || err == nil || !strings.Contains(err.Error(), "private regular directory") {
+					t.Fatalf("unsafe versions accepted: %q %v", v, err)
+				}
+				if _, err := os.Lstat(filepath.Join(store, name, "current")); !os.IsNotExist(err) {
+					t.Fatalf("unsafe versions published current: %v", err)
+				}
+			})
 		}
 	})
 	t.Run("separate issuer keeps server ownership", func(t *testing.T) {

@@ -97,6 +97,20 @@ func TestIssueAndRenewServerCertificates(t *testing.T) {
 		t.Fatal("accepted a signing key that did not match the CA")
 	}
 	for _, tc := range []struct {
+		name, want         string
+		certificate, chain []byte
+	}{
+		{"leaf used as issuer", "CA certificate authorized to sign", hostBundle.CertificatePEM, nil},
+		{"malformed issuer chain", "invalid CA chain PEM", certPEM, []byte("invalid")},
+		{"root included in chain", "intermediate chain must begin", certPEM, certPEM},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := NewIssuer(tc.certificate, keyPEM, tc.chain); got != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("invalid issuer accepted: %v", err)
+			}
+		})
+	}
+	for _, tc := range []struct {
 		name      string
 		policy    Policy
 		validity  time.Duration
@@ -104,6 +118,8 @@ func TestIssueAndRenewServerCertificates(t *testing.T) {
 	}{
 		{"missing issuer", Policy{Roots: roots, DNS: []string{host}}, validity, "signing CA does not match"},
 		{"untrusted issuer", Policy{Issuer: ca, Roots: x509.NewCertPool(), DNS: []string{host}}, validity, "issuer chain"},
+		{"missing trust roots", Policy{Issuer: ca, DNS: []string{host}}, validity, "issuer trust roots are required"},
+		{"missing SAN policy", Policy{Issuer: ca, Roots: roots}, validity, "validate newly issued certificate"},
 		{"outlives CA", hostPolicy, 25 * time.Hour, "outside the signing CA validity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,6 +182,38 @@ func TestValidate(t *testing.T) {
 	if err != nil || got.Fingerprint != hex.EncodeToString(want[:]) {
 		t.Fatalf("valid bundle: fingerprint = %q, err = %v", got.Fingerprint, err)
 	}
+	for _, tc := range []struct {
+		name string
+		at   time.Time
+	}{
+		{"valid at NotBefore", leaf.NotBefore},
+		{"valid just before NotAfter", leaf.NotAfter.Add(-time.Nanosecond)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Validate(bundle, policy, tc.at)
+			if err != nil || got.Fingerprint != hex.EncodeToString(want[:]) {
+				t.Fatalf("validity boundary: fingerprint = %q, err = %v", got.Fingerprint, err)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, want string
+		alter      func(*Bundle)
+	}{
+		{"invalid key PEM", "expected exactly one private key PEM block", func(b *Bundle) { b.PrivateKeyPEM = []byte("invalid") }},
+		{"invalid intermediate PEM", "invalid intermediate certificate PEM", func(b *Bundle) { b.ChainPEM = []byte("invalid") }},
+		{"wrong first intermediate", "chain does not begin with the expected issuer", func(b *Bundle) { b.ChainPEM = certPEM(root) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := bundle
+			tc.alter(&b)
+			got, err := Validate(b, policy, now)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || got.Leaf != nil || got.Fingerprint != "" {
+				t.Fatalf("expected %q with no validated certificate, got %v", tc.want, err)
+			}
+		})
+	}
 
 	fromChain := Policy{Roots: roots, IssuerFromChain: true, DNS: policy.DNS}
 	if _, err := Validate(bundle, fromChain, now); err != nil {
@@ -191,6 +239,7 @@ func TestValidate(t *testing.T) {
 		{"missing intermediate", func(b *Bundle, _ *Policy) { b.ChainPEM = nil }, now},
 		{"missing EKU", func(b *Bundle, _ *Policy) { b.CertificatePEM = withoutEKU }, now},
 		{"extra PEM data", func(b *Bundle, _ *Policy) { b.CertificatePEM = append([]byte("garbage\n"), b.CertificatePEM...) }, now},
+		{"not yet valid", func(*Bundle, *Policy) {}, leaf.NotBefore.Add(-time.Nanosecond)},
 		{"expired", func(*Bundle, *Policy) {}, leaf.NotAfter},
 		{"issuer and chain issuer together", func(_ *Bundle, p *Policy) { p.IssuerFromChain = true }, now},
 		{"chain issuer missing intermediate", func(b *Bundle, p *Policy) { p.Issuer, p.IssuerFromChain = nil, true; b.ChainPEM = nil }, now},

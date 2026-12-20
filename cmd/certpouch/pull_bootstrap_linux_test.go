@@ -163,6 +163,112 @@ certificates:
 	if !ready {
 		t.Fatal("HTTPS server did not become ready")
 	}
+	// Authentication and input failures must not create or activate a generation.
+	for _, tc := range []struct {
+		name, credential, want string
+		code                   int
+	}{
+		{"malformed token", "short", "invalid client token", 2},
+		{"incorrect token", base64.RawURLEncoding.EncodeToString(make([]byte, 32)), "HTTP 401", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(tokenFile, []byte(tc.credential), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0600); err != nil {
+					t.Error(err)
+				}
+			})
+			if code, out := pull("--bootstrap"); code != tc.code || out != "" || !strings.Contains(diagnostic.String(), tc.want) || strings.Contains(diagnostic.String(), tc.credential) {
+				t.Fatalf("rejected pull: %d %q %s", code, out, &diagnostic)
+			}
+			if _, err := os.Lstat(filepath.Join(destination, "current")); !os.IsNotExist(err) {
+				t.Fatalf("failed authentication installed current: %v", err)
+			}
+		})
+	}
+	// A regular pull must not fetch or activate a target with an unsafe recovery record.
+	badLock := filepath.Join(destination, ".pull-lock")
+	if err := os.Mkdir(badLock, 0700); err != nil {
+		t.Fatal(err)
+	}
+	badRecord := filepath.Join(badLock, "recovery")
+	if err := os.WriteFile(badRecord, []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := pull(); code != 1 || out != "" || !strings.Contains(diagnostic.String(), "invalid recovery record") {
+		t.Fatalf("regular pull accepted invalid recovery: %d %s", code, &diagnostic)
+	}
+	if got, err := os.ReadFile(badRecord); err != nil || string(got) != "corrupt" {
+		t.Fatalf("invalid recovery record changed: %v", err)
+	}
+	if err := os.Remove(badRecord); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(badLock); err != nil {
+		t.Fatal(err)
+	}
+	originalConfig, err := os.ReadFile(clientConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, body, want string
+		bootstrap        bool
+	}{
+		{"unsafe regular placement", strings.Replace(string(originalConfig), "    command:", "    private_key_mode: '0666'\n    command:", 1), "invalid certificate file mode", false},
+		{"unsafe bootstrap placement", strings.Replace(string(originalConfig), "    command:", "    private_key_mode: '0666'\n    command:", 1), "invalid certificate file mode", true},
+		{"missing bootstrap destination", strings.Replace(string(originalConfig), fmt.Sprintf("%q", destination), fmt.Sprintf("%q", filepath.Join(base, "absent")), 1), "no such file", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(clientConfig, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.WriteFile(clientConfig, originalConfig, 0600); err != nil {
+					t.Error(err)
+				}
+			})
+			args := []string{}
+			if tc.bootstrap {
+				args = append(args, "--bootstrap")
+			}
+			if code, out := pull(args...); code != 1 || out != "" || !strings.Contains(diagnostic.String(), tc.want) {
+				t.Fatalf("unsafe placement accepted: %d %q %s", code, out, &diagnostic)
+			}
+			if _, err := os.Lstat(filepath.Join(destination, "current")); !os.IsNotExist(err) {
+				t.Fatalf("failed pull installed generation: %v", err)
+			}
+		})
+	}
+	diagnostic.Reset()
+	if code := runPull(t.Context(), []string{"--dry-run", "--config", clientConfig}, rejectedOutput{}, &diagnostic); code != 1 || !strings.Contains(diagnostic.String(), "injected output failure") {
+		t.Fatalf("dry-run lost output error: %d %s", code, &diagnostic)
+	}
+	for _, tc := range []struct {
+		name, cert, key, want string
+		code                  int
+	}{
+		{"unconfigured target", firstFile, firstKeyFile, "certificate name is not configured", 2},
+		{"missing artifact", filepath.Join(base, "missing.pem"), firstKeyFile, "read publication artifact", 1},
+		{"incorrect private key", firstFile, secondKeyFile, "validate publication", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := "web.example.internal"
+			if tc.name == "unconfigured target" {
+				name = "notconfigured.example.test"
+			}
+			output.Reset()
+			diagnostic.Reset()
+			if code := runPublish([]string{"--config", serverConfig, "--name", name, "--certificate", tc.cert, "--private-key", tc.key}, &output, &diagnostic); code != tc.code || !strings.Contains(diagnostic.String(), tc.want) || output.Len() != 0 {
+				t.Fatalf("invalid publication: %d %s", code, &diagnostic)
+			}
+			if link, err := os.Readlink(filepath.Join(store, "web.example.internal", "current")); err != nil || filepath.Base(link) != first {
+				t.Fatalf("failed publication changed current: %q %v", link, err)
+			}
+		})
+	}
 
 	if code, out := pull("--bootstrap", "--dry-run"); code != 0 || out != "web.example.internal\tinstall\t"+first+"\n" {
 		t.Fatalf("bootstrap preview = %d %q: %s", code, out, &diagnostic)
@@ -204,6 +310,24 @@ certificates:
 	}
 	if current() != first {
 		t.Fatalf("bootstrap replaced the existing generation: %s", current())
+	}
+	// A newer remote version must not mask corruption of an existing local generation.
+	privateKey := filepath.Join(destination, "current", "private-key.pem")
+	originalKey, err := os.ReadFile(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(privateKey, certs.second.key, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := pull("--bootstrap"); code != 1 || !strings.Contains(diagnostic.String(), "existing generation failed local validation") {
+		t.Fatalf("bootstrap accepted damaged generation: %d %s", code, &diagnostic)
+	}
+	if current() != first {
+		t.Fatal("bootstrap replaced damaged generation")
+	}
+	if err := os.WriteFile(privateKey, originalKey, 0600); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(commandLog); !os.IsNotExist(err) {
 		t.Fatalf("bootstrap ran the deployment command: %v", err)
