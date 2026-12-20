@@ -147,6 +147,108 @@ func TestRefreshCacheRejectsUnsafeDestinationsBeforeApply(t *testing.T) {
 	}
 }
 
+func TestCacheRefreshRejectsChangesDuringTransaction(t *testing.T) {
+	for _, tc := range []struct {
+		name, suffix         string
+		existing, afterApply bool
+	}{
+		{"cache appears during fetch", "", false, false},
+		{"cache changed during fetch", "", true, false},
+		{"freshness record changed during fetch", CacheFreshnessSuffix, true, false},
+		{"cache changed during activation", "", true, true},
+		{"freshness record changed during activation", CacheFreshnessSuffix, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "cache.json")
+			target := path + tc.suffix
+			if tc.existing {
+				if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			replace := func() {
+				t.Helper()
+				temp := target + ".external"
+				if err := os.WriteFile(temp, []byte("external change"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(temp, target); err != nil {
+					t.Fatal(err)
+				}
+			}
+			called := false
+			changed, err := RefreshCacheAfter(t.Context(), path, 1024, func(context.Context) ([]byte, error) {
+				if !tc.afterApply {
+					replace()
+				}
+				return []byte("candidate"), nil
+			}, func(context.Context) error {
+				called = true
+				if tc.afterApply {
+					replace()
+				}
+				return nil
+			})
+			if changed || err == nil || !strings.Contains(err.Error(), "during refresh") || called != tc.afterApply {
+				t.Fatalf("cache result=%v %v activation=%v", changed, err, called)
+			}
+			if got, err := os.ReadFile(target); err != nil || string(got) != "external change" {
+				t.Fatalf("concurrent change overwritten: %q %v", got, err)
+			}
+		})
+	}
+}
+
+func TestCacheRejectsUnsafeLocksAndUnboundedInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, suffix, want string
+		mode               os.FileMode
+	}{
+		{"public writer guard", ".fetch-guard", "private regular file", 0644},
+		{"writable commit lock", cacheCommitLockSuffix, "protected from other writers", 0666},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "cache.json")
+			lock := path + tc.suffix
+			if err := os.WriteFile(lock, []byte("lock"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(lock, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			changed, err := RefreshCacheAfter(t.Context(), path, 1024, func(context.Context) ([]byte, error) { return []byte("candidate"), nil }, func(context.Context) error { t.Error("unsafe lock reached activation"); return nil })
+			if changed || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("unsafe lock accepted: %v %v", changed, err)
+			}
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("unsafe lock published cache: %v", err)
+			}
+			if tc.suffix == cacheCommitLockSuffix {
+				if err := WithCacheRead(path, func() error { t.Error("read through unsafe lock"); return nil }); err == nil {
+					t.Fatal("unsafe read lock accepted")
+				}
+			}
+		})
+	}
+	path := filepath.Join(t.TempDir(), "cache.json")
+	fetch := func(context.Context) ([]byte, error) { t.Error("invalid preflight contacted fetch"); return nil, nil }
+	for _, tc := range []struct {
+		path  string
+		limit int
+		want  string
+	}{{"relative", 8, "absolute file path"}, {path, 0, "bounded fetch"}, {"/", 8, "filesystem root"}, {filepath.Join(path, "child"), 8, "check cache directory"}} {
+		if changed, err := RefreshCache(t.Context(), tc.path, tc.limit, fetch); changed || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("invalid cache preflight: %v %v", changed, err)
+		}
+	}
+	if err := os.WriteFile(path, []byte("oversized existing cache"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := RefreshCache(t.Context(), path, 8, fetch); changed || err == nil || !strings.Contains(err.Error(), "exceeds size limit") {
+		t.Fatalf("oversized existing cache accepted: %v %v", changed, err)
+	}
+}
+
 func TestRefreshCacheRejectsInvalidOrCanceledFetchBeforeApply(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string

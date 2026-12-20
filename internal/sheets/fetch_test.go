@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -9,6 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -18,6 +21,75 @@ import (
 
 	sheetsapi "google.golang.org/api/sheets/v4"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSheetsRejectsInvalidCredentialsAndRequestsBeforeNetwork(t *testing.T) {
+	const valid = `{"type":"service_account","client_email":"test@example.iam.gserviceaccount.com","private_key":"placeholder","token_uri":"https://oauth2.googleapis.com/token"}`
+	for _, raw := range []string{"{", strings.Replace(valid, "test@example.iam.gserviceaccount.com", "test@example.test", 1), strings.Replace(valid, tokenEndpoint, "https://example.test/token", 1)} {
+		if _, err := ParseCredentials([]byte(raw)); err == nil {
+			t.Fatal("invalid service account accepted")
+		}
+	}
+	credentials, err := ParseCredentials([]byte(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := newClient(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("invalid request contacted network")
+		return nil, errors.New("unexpected request")
+	}), tokenEndpoint, sheetsEndpoint)
+	for _, tc := range []struct {
+		name, id    string
+		ranges      []string
+		credentials Credentials
+	}{
+		{"missing credentials", "example", []string{"Sheet!A2:G10"}, Credentials{}},
+		{"invalid spreadsheet", "invalid id", []string{"Sheet!A2:G10"}, credentials},
+		{"no ranges", "example", nil, credentials},
+		{"no sheet delimiter", "example", []string{"A2:G10"}, credentials},
+		{"untrimmed sheet name", "example", []string{" Sheet!A2:G10"}, credentials},
+		{"duplicate ranges", "example", []string{"Sheet!A2:G10", "Sheet!A2:G10"}, credentials},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := client.Fetch(t.Context(), tc.credentials, tc.id, tc.ranges); err == nil || len(got) != 0 {
+				t.Fatalf("invalid request accepted: %v", err)
+			}
+		})
+	}
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("sensitive response") }
+
+func TestBoundedSheetsTransportFailures(t *testing.T) {
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, tokenEndpoint, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, want string
+		respond    func() (*http.Response, error)
+	}{
+		{"transport error", "transport failed", func() (*http.Response, error) { return nil, errors.New("transport failed") }},
+		{"read error", "read Google API response", func() (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(failingReader{})}, nil
+		}},
+		{"oversized token", "invalid or exceeds", func() (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(strings.Repeat(" ", (64<<10)+1)))}, nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transport := boundedTransport{base: roundTripFunc(func(*http.Request) (*http.Response, error) { return tc.respond() }), tokenURL: tokenEndpoint}
+			if got, err := transport.RoundTrip(request); got != nil || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "sensitive response") {
+				t.Fatalf("invalid response accepted: %v", err)
+			}
+		})
+	}
+}
 
 func TestFetchReadOnlySnapshot(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -117,6 +189,7 @@ func TestFetchReadOnlySnapshot(t *testing.T) {
 		{"null range", strings.Replace(valid, `{"range":"Other!A2:G100","majorDimension":"ROWS","values":[["","198.51.100","11","other"]]}`, "null", 1)},
 		{"wrong range", strings.Replace(valid, "Other!A2:G100", "Other!B2:G100", 1)},
 		{"non-text value", strings.Replace(valid, `"198.51.100","11"`, `"198.51.100",11`, 1)},
+		{"too many columns", strings.Replace(valid, `["","198.51.100","11","other"]`, `["","198.51.100","11","other","a","b","c","d"]`, 1)},
 		{"oversized", strings.Repeat(" ", MaxSnapshotBytes+1)},
 		{"redirect", "redirect"},
 	} {

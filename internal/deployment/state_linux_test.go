@@ -37,3 +37,41 @@ func TestRecordSyncReplacesPreviousState(t *testing.T) {
 		t.Fatalf("unexpected state file permissions: %v, %v", info, err)
 	}
 }
+
+func TestRejectInvalidSyncStateWithoutOverwriting(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	for _, tc := range []struct{ name, body string }{
+		{"malformed JSON", "{"},
+		{"unknown failure category", `{"last_error_category":"unexpected"}`},
+		{"partial success", `{"version":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`},
+		{"oversized", strings.Repeat(" ", 4097)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadSync(path); err == nil {
+				t.Fatal("invalid sync state read as valid")
+			}
+			if err := RecordSyncFailure(path, "deployment"); err == nil {
+				t.Fatal("invalid state overwritten by failure")
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != tc.body {
+				t.Fatalf("invalid state changed: %v", err)
+			}
+		})
+	}
+	if err := RecordSync(path, SyncState{LastError: "unknown"}); err == nil {
+		t.Fatal("unknown failure category written")
+	}
+	if err := RecordSync(filepath.Join(dir, "missing", "state.json"), SyncState{LastError: "planning"}); err == nil {
+		t.Fatal("missing state directory accepted")
+	}
+	if err := RecordSync(dir, SyncState{LastError: "planning"}); err == nil {
+		t.Fatal("state replaced directory")
+	}
+	if _, err := ReadSync(dir); err == nil {
+		t.Fatal("directory accepted as state file")
+	}
+}

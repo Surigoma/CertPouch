@@ -7,7 +7,89 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Surigoma/CertPouch/internal/config"
 )
+
+func TestPipelineWatchRejectsInvalidStartup(t *testing.T) {
+	dir := t.TempDir()
+	base := config.DNSDeployment{StageDir: dir, ZoneDir: dir, NSDConfig: filepath.Join(dir, "nsd.conf"), NSDInclude: filepath.Join(dir, "include.conf")}
+	t.Setenv("PATH", t.TempDir()) // No real NSD commands may run in these failure cases.
+	for _, tc := range []struct {
+		name, want string
+		code       int
+		alter      func(*config.DNSDeployment)
+	}{
+		{"invalid interval", "poll_interval must be", 2, func(d *config.DNSDeployment) { d.PollInterval = "1ms" }},
+		{"relative stage", "stage_dir must be an absolute path", 2, func(d *config.DNSDeployment) { d.StageDir = "relative" }},
+		{"uninitialized managed directory", "read initial managed DNS zones", 2, func(d *config.DNSDeployment) { d.NSDInclude = "" }},
+		{"remote DNS listener", "loopback IP", 2, func(d *config.DNSDeployment) { d.DNSAddress = "192.0.2.10:53" }},
+		{"missing NSD utilities", "nsd-checkzone", 1, func(d *config.DNSDeployment) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := base
+			tc.alter(&d)
+			var out, diagnostic bytes.Buffer
+			if code := watchPipeline(t.Context(), filepath.Join(dir, "server.yaml"), d, true, &out, &diagnostic); code != tc.code || out.Len() != 0 || !strings.Contains(diagnostic.String(), tc.want) {
+				t.Fatalf("invalid watch: %d %s", code, &diagnostic)
+			}
+		})
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("invalid startup wrote state: %v %v", entries, err)
+	}
+}
+
+func TestNSDReconfigureRejectsInvalidManagedInclude(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	include := filepath.Join(dir, "zones.conf")
+	conf := filepath.Join(dir, "nsd.conf")
+	if err := os.WriteFile(include, []byte(managedNSDHeader), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := config.DNSDeployment{NSDInclude: include, NSDConfig: conf, ZoneDir: dir}
+	control := nsdCommands{controller: filepath.Join(bin, "nsd-control"), config: conf}
+	if _, err := nsdReconfigure(d, control); err == nil {
+		t.Fatal("missing checkconf accepted")
+	}
+	check := filepath.Join(bin, "nsd-checkconf")
+	if err := os.WriteFile(check, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	bad := d
+	bad.NSDInclude = conf
+	if _, err := nsdReconfigure(bad, control); err == nil || !strings.Contains(err.Error(), "dedicated include") {
+		t.Fatalf("shared include accepted: %v", err)
+	}
+	bad.NSDInclude = filepath.Join(dir, "missing")
+	if _, err := nsdReconfigure(bad, control); err == nil {
+		t.Fatal("missing managed include accepted")
+	}
+	reconfigure, err := nsdReconfigure(d, control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reconfigure(t.Context(), []string{"example.test"}); err == nil || !strings.Contains(err.Error(), "validate NSD configuration") {
+		t.Fatalf("failed NSD validation: %v", err)
+	}
+	if err := os.WriteFile(check, []byte("#!/bin/sh\nprintf '/unmanaged/path\n'\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconfigure(t.Context(), []string{"example.test"}); err == nil || !strings.Contains(err.Error(), "does not reference the managed path") {
+		t.Fatalf("wrong NSD zonefile accepted: %v", err)
+	}
+	bad = d
+	bad.ZoneDir = filepath.Join(dir, "quoted\"path")
+	invalidPath, err := nsdReconfigure(bad, control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := invalidPath(t.Context(), []string{"example.test"}); err == nil || !strings.Contains(err.Error(), "unsupported NSD zone file path") {
+		t.Fatalf("unsafe zone path accepted: %v", err)
+	}
+}
 
 func TestPipelineCheckDoesNotApply(t *testing.T) {
 	base := t.TempDir()

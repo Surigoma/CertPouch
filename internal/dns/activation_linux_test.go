@@ -9,6 +9,234 @@ import (
 	"testing"
 )
 
+type failingCheckControl struct{ *testControl }
+
+func (f failingCheckControl) Check(context.Context, string, string) error {
+	return errors.New("injected checkzone failure")
+}
+
+func TestActivationRejectsInvalidCandidatesBeforeChangingCurrent(t *testing.T) {
+	root := t.TempDir()
+	control := &testControl{root: root, active: map[string]uint32{}}
+	makeCandidate := func(name, serial, addr string) string {
+		t.Helper()
+		dir := t.TempDir()
+		body := "$ORIGIN " + name + ".\n$TTL 300\n@ IN SOA ns.example.net. hostmaster.example.net. ( " + serial + " 3600 600 604800 300 )\napp IN A " + addr + "\n"
+		if err := os.WriteFile(filepath.Join(dir, name+".zone"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	first := makeCandidate("example.test", "10", "192.0.2.10")
+	if _, err := Activate(t.Context(), root, first, ActivationOptions{Initialize: true}, control); err != nil {
+		t.Fatal(err)
+	}
+	control.active["example.test"] = 10
+	old := mustReadCurrent(t, root)
+	changed := makeCandidate("example.test", "11", "192.0.2.11")
+	empty := t.TempDir()
+	malformed := t.TempDir()
+	if err := os.WriteFile(filepath.Join(malformed, "example.test.zone"), []byte("not a zone"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	unexpected := t.TempDir()
+	if err := os.WriteFile(filepath.Join(unexpected, "unrelated.txt"), []byte("contents"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	unsafe := makeCandidate("example.test", "11", "192.0.2.11")
+	if err := os.Chmod(filepath.Join(unsafe, "example.test.zone"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	negative := -1
+	for _, tc := range []struct {
+		name, candidate, want string
+		options               ActivationOptions
+		zoneControl           ZoneControl
+	}{
+		{"negative removal limit", changed, "non-negative", ActivationOptions{MaxRemovedRecords: &negative}, control},
+		{"reinitialize active store", changed, "absent current link", ActivationOptions{Initialize: true}, control},
+		{"missing candidate", filepath.Join(t.TempDir(), "missing"), "read candidate snapshot", ActivationOptions{}, control},
+		{"empty candidate", empty, "invalid number", ActivationOptions{}, control},
+		{"unexpected file", unexpected, "unexpected snapshot entry", ActivationOptions{}, control},
+		{"malformed zone", malformed, "generated snapshot format", ActivationOptions{}, control},
+		{"writable zone", unsafe, "not be writable", ActivationOptions{}, control},
+		{"changed zone name", makeCandidate("other.test", "11", "192.0.2.11"), "managed zone set changed", ActivationOptions{}, control},
+		{"stale serial", makeCandidate("example.test", "9", "192.0.2.11"), "needs a newer serial", ActivationOptions{}, control},
+		{"checkzone failure", changed, "injected checkzone failure", ActivationOptions{}, failingCheckControl{control}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Activate(t.Context(), root, tc.candidate, tc.options, tc.zoneControl); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("activation error=%v want %q", err, tc.want)
+			}
+			if mustReadCurrent(t, root) != old || control.reloads != 0 || control.active["example.test"] != 10 {
+				t.Fatal("rejected candidate changed active DNS")
+			}
+		})
+	}
+	control.active["example.test"] = 9
+	if _, err := Activate(t.Context(), root, changed, ActivationOptions{}, control); err == nil || !strings.Contains(err.Error(), "does not match the active snapshot") {
+		t.Fatalf("served serial mismatch accepted: %v", err)
+	}
+	if mustReadCurrent(t, root) != old || control.reloads != 0 {
+		t.Fatal("serial mismatch changed active DNS")
+	}
+}
+
+func TestDNSRecoveryRejectsUnsafeRecords(t *testing.T) {
+	first := "generation-123"
+	second := "generation-456"
+	third := "generation-789"
+	for _, tc := range []struct {
+		name, record, want string
+		mode               os.FileMode
+	}{
+		{"public record", first + "\n" + second + "\n" + third + "\n", "invalid DNS recovery record", 0644},
+		{"truncated record", first + "\n" + second + "\n", "invalid DNS recovery record", 0600},
+		{"path traversal", first + "\n../outside\n" + third + "\n", "invalid generation", 0600},
+		{"duplicate target", first + "\n" + first + "\n" + third + "\n", "invalid generation", 0600},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			lock := filepath.Join(root, ".dns-apply-lock")
+			if err := os.Mkdir(lock, 0700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(lock, "recovery")
+			if err := os.WriteFile(path, []byte(tc.record), tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			control := &testControl{root: root, active: map[string]uint32{}}
+			if err := RecoverZones(t.Context(), root, control, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("unsafe recovery accepted: %v", err)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != tc.record || control.reloads != 0 || control.queries != 0 {
+				t.Fatalf("rejected recovery changed record or NSD: %v", err)
+			}
+		})
+	}
+}
+
+func TestStartupFailureWithoutPreviousZonesLeavesNoActiveSnapshot(t *testing.T) {
+	root, candidate := t.TempDir(), t.TempDir()
+	body := "$ORIGIN example.test.\n$TTL 300\n@ IN SOA ns.example.net. hostmaster.example.net. ( 1 3600 600 604800 300 )\n"
+	if err := os.WriteFile(filepath.Join(candidate, "example.test.zone"), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	control := &testControl{root: root, active: map[string]uint32{}}
+	var memberships [][]string
+	reconfigure := func(_ context.Context, names []string) error {
+		memberships = append(memberships, append([]string(nil), names...))
+		if len(names) != 0 {
+			return errors.New("injected reconfigure failure")
+		}
+		return nil
+	}
+	if err := PrepareZones(t.Context(), root, candidate, control, reconfigure); err == nil || !strings.Contains(err.Error(), "injected reconfigure failure") {
+		t.Fatalf("failed startup: %v", err)
+	}
+	if len(memberships) != 2 || len(memberships[0]) != 1 || len(memberships[1]) != 0 {
+		t.Fatalf("initial failed startup did not restore empty membership: %v", memberships)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "current")); !os.IsNotExist(err) {
+		t.Fatalf("failed startup left a current snapshot: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".dns-apply-lock", "startup-recovery")); !os.IsNotExist(err) {
+		t.Fatalf("successful rollback left recovery record: %v", err)
+	}
+}
+
+func TestDNSRecoveryRejectsAmbiguousStartupState(t *testing.T) {
+	root := t.TempDir()
+	lock := filepath.Join(root, ".dns-apply-lock")
+	if err := os.Mkdir(lock, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordDNSChange(lock, "startup-recovery", "", "generation-123"); err != nil {
+		t.Fatal(err)
+	}
+	control := &testControl{root: root, active: map[string]uint32{}}
+	if err := RecoverZones(t.Context(), root, control, nil); err == nil || !strings.Contains(err.Error(), "requires the managed NSD include") {
+		t.Fatalf("startup recovery without reconfiguration accepted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(lock, "startup-recovery")); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordDNSChange(lock, "recovery", "generation-123", "generation-456", "generation-789"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverZones(t.Context(), root, control, func(context.Context, []string) error {
+		t.Error("ambiguous record attempted reconfiguration")
+		return nil
+	}); err == nil || !strings.Contains(err.Error(), "single recovery record") {
+		t.Fatalf("two transactions accepted: %v", err)
+	}
+	if control.queries != 0 || control.reloads != 0 {
+		t.Fatal("unsafe recovery contacted NSD")
+	}
+}
+
+func TestDNSOperationsRejectUnsafeManagementDirectories(t *testing.T) {
+	root := t.TempDir()
+	candidate := t.TempDir()
+	control := &testControl{root: root, active: map[string]uint32{}}
+	if err := os.WriteFile(filepath.Join(candidate, "example.test.zone"), []byte("$ORIGIN example.test.\n$TTL 300\n@ IN SOA ns.example.net. hostmaster.example.net. ( 1 3600 600 604800 300 )\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	unsafe := filepath.Join(root, "unsafe")
+	if err := os.Mkdir(unsafe, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(unsafe, 0777); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, want string }{{"relative", "absolute"}, {unsafe, "writable only by its owner"}} {
+		if _, err := Activate(t.Context(), tc.path, candidate, ActivationOptions{Initialize: true}, control); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("unsafe activation accepted: %v", err)
+		}
+		if err := PrepareZones(t.Context(), tc.path, candidate, control, func(context.Context, []string) error { return nil }); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("unsafe startup accepted: %v", err)
+		}
+		if err := RecoverZones(t.Context(), tc.path, control, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("unsafe recovery accepted: %v", err)
+		}
+	}
+	if _, err := ReadManagedSerials("relative"); err == nil {
+		t.Fatal("relative managed snapshot accepted")
+	}
+	if _, err := ReadCandidateSerials("relative"); err == nil {
+		t.Fatal("relative candidate accepted")
+	}
+	if _, err := Activate(t.Context(), root, candidate, ActivationOptions{}, control); err == nil || !strings.Contains(err.Error(), "current must reference") {
+		t.Fatalf("activation without initialization accepted: %v", err)
+	}
+	if _, err := Activate(t.Context(), root, candidate, ActivationOptions{Initialize: true}, failingCheckControl{control}); err == nil || !strings.Contains(err.Error(), "checkzone") {
+		t.Fatalf("unchecked initial snapshot accepted: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "current")); !os.IsNotExist(err) {
+		t.Fatalf("failed initial activation changed current: %v", err)
+	}
+	lock, guard, err := acquireActivationLock(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	if _, err := Activate(t.Context(), root, candidate, ActivationOptions{Initialize: true}, control); err == nil || !strings.Contains(err.Error(), "acquire DNS activation lock") {
+		t.Fatalf("concurrent activation accepted: %v", err)
+	}
+	if err := PrepareZones(t.Context(), root, candidate, control, func(context.Context, []string) error { return nil }); err == nil {
+		t.Fatal("concurrent startup accepted")
+	}
+	if err := RecoverZones(t.Context(), root, control, nil); err == nil {
+		t.Fatal("concurrent recovery accepted")
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type testControl struct {
 	root    string
 	active  map[string]uint32

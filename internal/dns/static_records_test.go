@@ -2,8 +2,40 @@ package dns
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
+
+func TestStaticRecordsRejectInvalidValuesAndAliases(t *testing.T) {
+	inv, err := NewInventory([]Record{{Name: "app.example.test", Type: "A", Value: "192.0.2.10"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	priority := uint16(10)
+	for _, tc := range []struct {
+		name, want string
+		record     StaticRecord
+	}{
+		{"malformed zone", "invalid zone", StaticRecord{Zone: "invalid zone", Owner: "@", Type: "TXT", Value: "x"}},
+		{"zone outside set", "outside the candidate set", StaticRecord{Zone: "other.test", Owner: "@", Type: "TXT", Value: "x"}},
+		{"CNAME apex", "CNAME at the zone apex", StaticRecord{Owner: "@", Type: "CNAME", Value: "app.example.test"}},
+		{"non-MX priority", "only MX accepts", StaticRecord{Owner: "@", Type: "TXT", Value: "x", Priority: &priority}},
+		{"invalid A", "invalid A address", StaticRecord{Owner: "app.example.test", Type: "A", Value: "2001:db8::1"}},
+		{"invalid target", "invalid target name", StaticRecord{Owner: "alias.example.test", Type: "CNAME", Value: "invalid name"}},
+		{"missing MX priority", "MX requires a priority", StaticRecord{Owner: "@", Type: "MX", Value: "mail.example.test"}},
+		{"TXT quote", "TXT requires", StaticRecord{Owner: "@", Type: "TXT", Value: `"invalid`}},
+		{"unknown type", "unsupported static record type", StaticRecord{Owner: "@", Type: "SRV", Value: "x"}},
+		{"multiple alias targets", "CNAME has multiple targets", StaticRecord{Owner: "alias.example.test", Type: "CNAME", Value: "other.example.test"}},
+		{"alias and address", "CNAME conflicts with another record", StaticRecord{Owner: "app.example.test", Type: "CNAME", Value: "other.example.test"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := ZoneOptions{Forward: "example.test", Primary: "ns.example.net", Mailbox: "hostmaster.example.test", Nameservers: []string{"ns.example.net"}, TTL: 300, Serial: 1, Refresh: 3600, Retry: 600, Expire: 604800, NegativeTTL: 300, StaticRecords: []StaticRecord{{Owner: "alias.example.test", Type: "CNAME", Value: "app.example.test"}, tc.record}}
+			if zones, err := RenderZones(inv, opts); len(zones) != 0 || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("invalid static record accepted: %v", err)
+			}
+		})
+	}
+}
 
 func TestStaticRecordsMergeWithInventory(t *testing.T) {
 	inventory, err := NewInventory([]Record{{Name: "app.example.internal", Type: "A", Value: "192.0.2.10"}})

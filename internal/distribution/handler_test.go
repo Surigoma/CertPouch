@@ -92,6 +92,117 @@ func TestCatalogOmitsExpiredPublications(t *testing.T) {
 	}
 }
 
+func TestCatalogRejectsDuplicateAndOversizedPublications(t *testing.T) {
+	now := time.Now()
+	valid := testPublication(t, now)
+	invalid := valid
+	invalid.Name = "../outside"
+	if err := CheckPublication(invalid, now); err == nil || !strings.Contains(err.Error(), "invalid publication name or version") {
+		t.Fatalf("invalid name accepted: %v", err)
+	}
+	second := valid
+	second.Version = strings.Repeat("b", 32)
+	for _, pubs := range [][]Publication{{valid, valid}, {valid, second}} {
+		if h, err := NewHandler(pubs, nil, nil); h != nil || err == nil || !strings.Contains(err.Error(), "duplicate publication") {
+			t.Fatalf("duplicate generation accepted: %v", err)
+		}
+	}
+	for _, tc := range []struct {
+		name, want string
+		mutate     func(*Publication)
+	}{
+		{"malformed leaf", "validate publication", func(p *Publication) { p.Bundle.CertificatePEM = []byte("invalid") }},
+		{"raw artifact size", "publication exceeds download limit", func(p *Publication) { p.Bundle.CertificatePEM = bytes.Repeat([]byte{'\n'}, MaxDownloadBytes+1) }},
+		{"encoded JSON size", "encoded publication exceeds download limit", func(p *Publication) {
+			p.Bundle.CertificatePEM = append(bytes.Repeat([]byte{'\n'}, MaxDownloadBytes/2), p.Bundle.CertificatePEM...)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := valid
+			tc.mutate(&p)
+			if h, err := NewHandler([]Publication{p}, nil, nil); h != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("invalid publication accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestRejectInvalidClientAuthorizationSnapshots(t *testing.T) {
+	base := Client{ID: "node", Enabled: true, Auth: AuthToken, TokenHash: sha256.Sum256([]byte("test")), AllowedIPs: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}
+	for _, tc := range []struct {
+		name, want string
+		mutate     func(*Client)
+	}{
+		{"unknown auth", "auth must be", func(c *Client) { c.Auth = "unknown" }},
+		{"no token hash", "requires a token hash", func(c *Client) { c.TokenHash = [sha256.Size]byte{} }},
+		{"mTLS with token hash", "cannot use a token hash", func(c *Client) { c.Auth = AuthMTLS }},
+		{"mTLS without fingerprint", "requires an allowed client certificate", func(c *Client) { c.Auth = AuthMTLS; c.TokenHash = [sha256.Size]byte{} }},
+		{"IP with fingerprint", "cannot use client certificate fingerprints", func(c *Client) {
+			c.Auth = AuthIP
+			c.TokenHash = [sha256.Size]byte{}
+			c.ClientCertificateHashes = [][sha256.Size]byte{{1}}
+		}},
+		{"mixed inventory and static", "cannot mix", func(c *Client) {
+			c.CertificateIPs = map[string][]netip.Prefix{"web.example.test": {netip.MustParsePrefix("192.0.2.10/32")}}
+		}},
+		{"malformed inventory name", "invalid certificate assignment", func(c *Client) {
+			c.AllowedIPs = nil
+			c.CertificateIPs = map[string][]netip.Prefix{"../escape": {netip.MustParsePrefix("192.0.2.10/32")}}
+		}},
+		{"mapped inventory prefix", "invalid certificate source prefix", func(c *Client) {
+			c.AllowedIPs = nil
+			c.CertificateIPs = map[string][]netip.Prefix{"web.example.test": {netip.MustParsePrefix("::ffff:192.0.2.10/128")}}
+		}},
+		{"invalid static prefix", "invalid client IP prefix", func(c *Client) { c.AllowedIPs = []netip.Prefix{{}} }},
+		{"ambiguous mapped prefix", "ambiguous IPv4-mapped", func(c *Client) { c.AllowedIPs = []netip.Prefix{netip.MustParsePrefix("::ffff:192.0.2.10/95")} }},
+		{"invalid static name", "invalid client certificate assignment", func(c *Client) { c.AllowedCertificates = []string{"../escape"} }},
+		{"duplicate assignment", "duplicate client certificate assignment", func(c *Client) { c.AllowedCertificates = []string{"web.example.test", "web.example.test"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := base
+			tc.mutate(&c)
+			if h, err := NewHandler(nil, []Client{c}, nil); h != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("invalid authorization snapshot: %v", err)
+			}
+		})
+	}
+}
+
+func TestTokenAuthenticationRejectsMalformedAuthorizationHeaders(t *testing.T) {
+	token := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	c := Client{ID: "node", Enabled: true, TokenHash: sha256.Sum256([]byte(token)), AllowedIPs: []netip.Prefix{netip.MustParsePrefix("::ffff:192.0.2.10/128")}}
+	h, err := NewHandler(nil, []Client{c}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		headers []string
+		status  int
+	}{
+		{"missing", nil, 401},
+		{"duplicate", []string{"Bearer " + token, "Bearer " + token}, 401},
+		{"incorrect scheme", []string{"Basic " + token}, 401},
+		{"invalid base64", []string{"Bearer !invalid!"}, 401},
+		{"short token", []string{"Bearer aGVsbG8"}, 401},
+		{"valid", []string{"Bearer " + token}, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "https://example.test/api/v1/certificates", nil)
+			r.RemoteAddr = "192.0.2.10:12345"
+			r.Header.Set("X-CertPouch-Client-ID", c.ID)
+			for _, v := range tc.headers {
+				r.Header.Add("Authorization", v)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.status || strings.Contains(w.Body.String(), token) {
+				t.Fatalf("authentication status %d want %d", w.Code, tc.status)
+			}
+		})
+	}
+}
+
 func TestTokenlessDistributionAuthentication(t *testing.T) {
 	now := time.Now()
 	publication := testPublication(t, now)
