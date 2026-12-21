@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.6.0](https://github.com/Surigoma/CertPouch/compare/v2.5.4...v2.6.0) (2026-12-21)
+
+
+### Features
+
+* **distribution:** allow certificate access overrides without client IDs ([3c2548d](https://github.com/Surigoma/CertPouch/commit/3c2548d808ed31441ab2de62945f24d94fa94b76))
+* **distribution:** allow certificate access overrides without client IDs ([aaf0f8b](https://github.com/Surigoma/CertPouch/commit/aaf0f8bad6d2a8c7b4138378b1083f7e28b94538))
+
 ## [2.5.4](https://github.com/Surigoma/CertPouch/compare/v2.5.3...v2.5.4) (2026-12-21)
 
 
