@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.5.4](https://github.com/Surigoma/CertPouch/compare/v2.5.3...v2.5.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** bump google.golang.org/api from 0.318.0 to 0.319.0 ([037efc8](https://github.com/Surigoma/CertPouch/commit/037efc84753e2291ee87f2a32e7f5df12059c322))
+* **deps:** bump google.golang.org/api from 0.318.0 to 0.319.0 ([56ae252](https://github.com/Surigoma/CertPouch/commit/56ae252d0c2596cd8cf9a8fae1f2831aa9c4f1a0))
+
 ## [2.5.3](https://github.com/Surigoma/CertPouch/compare/v2.5.2...v2.5.3) (2026-12-20)
 
 
