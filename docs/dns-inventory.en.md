@@ -46,6 +46,19 @@ distribution:
 - When `certificates.targets` fixes the distributed names, register the exception's certificate name in `targets` and the exception host in the inventory. If either is missing at startup, it is a configuration error.
 - When the inventory decides what is issued, only exceptions whose certificate name and host both exist in the inventory take effect. An exception for a name removed from the inventory is dropped at the next reread; other valid exceptions remain.
 
+### Retrieval exceptions without a client ID
+
+In inventory mode with `distribution.auth: ip`, configure exceptions directly under `distribution`.
+
+```yaml
+distribution:
+  auth: ip
+  certificate_access_overrides:
+    web.example.internal: ["backup.pvt.example.internal"]
+```
+
+Set `client.auth: ip` in the receiving host's `client.yaml`. Both `client.id` and `token_file` can be omitted. In addition to the normal inventory IP match, the inventory IP of the listed host can fetch the specified certificate. Requests with a registered ID use that client's settings in `clients`. Inventory mode and default IP authentication are required.
+
 ## Inventory example
 
 An example with `zone: example.internal`. The first row is the header, and the range fetched from Google Sheets is `A2:G4`. Empty cells in the table are empty cells in the sheet too.

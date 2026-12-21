@@ -263,9 +263,12 @@ func TestImplicitInventoryIPClient(t *testing.T) {
 	now := time.Now()
 	publication := testPublication(t, now)
 	rules := map[string][]netip.Prefix{publication.Name: {netip.MustParsePrefix("192.0.2.10/32")}}
-	implicit := Client{Enabled: true, Auth: AuthIP, Implicit: true, CertificateIPs: rules}
+	implicit := Client{Enabled: true, Auth: AuthIP, Implicit: true, CertificateIPs: map[string][]netip.Prefix{
+		publication.Name: {netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("192.0.2.12/32")},
+	}}
+	registered := Client{ID: "registered", Enabled: true, Auth: AuthIP, CertificateIPs: rules}
 	disabled := Client{ID: "disabled", Enabled: false, Auth: AuthIP, CertificateIPs: rules}
-	h, err := newHandler([]Publication{publication}, []Client{implicit, disabled}, nil, func() time.Time { return now })
+	h, err := newHandler([]Publication{publication}, []Client{implicit, registered, disabled}, nil, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,6 +281,9 @@ func TestImplicitInventoryIPClient(t *testing.T) {
 	}{
 		{"no ID from inventory IP", "192.0.2.10:1234", nil, false, http.StatusOK},
 		{"unregistered ID from inventory IP", "192.0.2.10:1234", []string{"web-server-01"}, false, http.StatusOK},
+		{"no ID from override IP", "192.0.2.12:1234", nil, false, http.StatusOK},
+		{"unregistered ID from override IP", "192.0.2.12:1234", []string{"web-server-01"}, false, http.StatusOK},
+		{"registered ID does not grant implicit override", "192.0.2.12:1234", []string{registered.ID}, false, http.StatusUnauthorized},
 		{"no ID from other IP", "192.0.2.11:1234", nil, false, http.StatusUnauthorized},
 		{"registered disabled ID stays rejected", "192.0.2.10:1234", []string{disabled.ID}, false, http.StatusUnauthorized},
 		{"token is not accepted", "192.0.2.10:1234", nil, true, http.StatusUnauthorized},

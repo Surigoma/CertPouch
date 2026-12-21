@@ -53,13 +53,14 @@ type Server struct {
 type serverDocument struct {
 	Deployment *DNSDeployment
 	Server     struct {
-		Auth              string
-		Listen            string
-		Refresh           string
-		RevocationFile    string
-		RevocationRefresh string
-		CAEndpoint        bool
-		TLS               struct {
+		Auth                       string
+		Listen                     string
+		Refresh                    string
+		RevocationFile             string
+		RevocationRefresh          string
+		CAEndpoint                 bool
+		CertificateAccessOverrides map[string][]string
+		TLS                        struct {
 			Certificate string
 			PrivateKey  string
 			ClientCA    string
@@ -180,6 +181,9 @@ func loadServerDocument(doc serverDocument) (Server, error) {
 	}
 	if defaultAuth == distribution.AuthIP && doc.Server.TLS.ClientCA != "" {
 		return Server{}, fmt.Errorf("distribution.auth ip is incompatible with distribution.tls.client_ca")
+	}
+	if len(doc.Server.CertificateAccessOverrides) != 0 && (defaultAuth != distribution.AuthIP || doc.DNSInventory == nil) {
+		return Server{}, fmt.Errorf("distribution.certificate_access_overrides requires distribution.auth ip and inventory.cache_file or inventory.csv_files")
 	}
 	_, port, err := net.SplitHostPort(doc.Server.Listen)
 	portNumber, portErr := strconv.ParseUint(port, 10, 16)
@@ -322,7 +326,7 @@ func loadServerDocument(doc serverDocument) (Server, error) {
 	if inventory != nil && defaultAuth == distribution.AuthIP {
 		// With ip as the server default, inventory hosts can fetch the names
 		// whose inventory address matches their source without registration.
-		implicit := clientDocument{Enabled: true, Auth: distribution.AuthIP}
+		implicit := clientDocument{Enabled: true, Auth: distribution.AuthIP, Overrides: doc.Server.CertificateAccessOverrides}
 		client, err := implicit.client(result.Policies, inventory, result.InventoryCertificates)
 		if err != nil {
 			return Server{}, fmt.Errorf("distribution implicit ip client: %w", err)

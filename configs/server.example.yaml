@@ -65,6 +65,10 @@ distribution:
   # With "ip" and an inventory, unlisted hosts can also fetch the names whose
   # inventory address matches their source IP.
   auth: "token"
+  # With auth: ip and an inventory, additionally allow these hosts to fetch
+  # certificates without a registered client ID:
+  # certificate_access_overrides:
+  #   web.example.internal: ["backup.pvt.example.internal"]
   listen: "192.0.2.53:8443"
   refresh_interval: "5s"
   tls:

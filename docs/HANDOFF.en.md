@@ -48,7 +48,7 @@ CertPouch currently supports publishing and issuing certificates, HTTPS distribu
 
 ### Authorization and revocation
 
-- In DNS inventory mode, the default retrieval rule matches the source IP to the certificate name's address in the inventory cache or CSV. Permissions for other hosts are added with per-client, per-certificate exceptions. See [DNS inventory setup](dns-inventory.en.md).
+- In DNS inventory mode, the default retrieval rule matches the source IP to the certificate name's address in the inventory cache or CSV. Permissions for other hosts can be added with per-client, per-certificate exceptions. With `distribution.auth: ip` in inventory mode, `distribution.certificate_access_overrides` adds exceptions for requests without a registered ID. See [DNS inventory setup](dns-inventory.en.md).
 - `dns fetch` saves a last-success record that can be checked against the cache. `dns fetch --status` shows that state locally. `inventory.max_age` rejects new distribution requests based on an expired inventory. See [cache expiry](dns-inventory.en.md).
 - The distribution authentication mode is selected from `token`, `mtls`, and `ip` with `distribution.auth` and `distribution.clients[].auth`. With `distribution.auth: ip` in inventory mode, hosts not registered in `clients` can fetch by inventory IP match. See [distribution clients and authentication](distribution-clients.en.md).
 - The distribution API can optionally use mTLS. It verifies client certificates against the CA and matches fingerprints to client IDs, while keeping token and IP authorization. See [mTLS](mtls.en.md).
