@@ -107,6 +107,7 @@ How the expected SANs are decided:
 | `refresh_interval` | Interval for rereading the publication store and the inventory. At least 1 second, default 5 seconds |
 | `revocation_file`, `revocation_refresh` | Optional. YAML listing revoked client IDs and mTLS certificate fingerprints, and its reread interval (at least 1 second, default 5 seconds) |
 | `ca_endpoint` | Optional, default false. When true, the public certificates in `certificates.trust_ca_file` are returned from `/api/v1/ca`. See [CA retrieval](03-distribution-api.en.md#ca-retrieval-and-initial-setup) |
+| `certificate_access_overrides` | Optional. Only in inventory mode with `auth: ip`. Maps certificate names to arrays of additional inventory host names allowed to fetch them without a registered client ID |
 | `clients[].id` | Must be non-empty and unique |
 | `clients[].auth` | Per-client override. Defaults to `distribution.auth` |
 | `clients[].enabled` | Default false. Requests from disabled clients are rejected |
@@ -130,7 +131,7 @@ Values of `inventory_access`:
 Authorization with an inventory:
 
 - The inventory record with the same name as the certificate's logical name is the basic source.
-- Exception hosts can be added per certificate and client.
+- Exception hosts can be added per certificate and client. Configure exceptions for unregistered hosts directly under `distribution`.
 - `auth: ip` requires `inventory_access: ip` or `ip_and_names`.
 - When `certificates.targets` fixes the issued and distributed names, the exception's certificate name must exist in `targets` and the exception host in the inventory.
 - When the inventory decides what is issued, only exceptions whose certificate name and host both exist in the inventory take effect. Exceptions for certificate names or hosts removed from the inventory are dropped at the next reread, and other valid exceptions remain.
@@ -178,7 +179,7 @@ The IP mode cannot tell apart hosts that share a source IP. Use it on closed net
 
 **Retrieval by unregistered hosts**
 
-- In inventory mode (`inventory.cache_file` or `inventory.csv_files`) with `distribution.auth: ip`, hosts not registered in `clients` can fetch the certificate names whose inventory IP matches the source IP. The scope is the same as `inventory_access: ip`, and `certificate_access_overrides` does not apply.
+- In inventory mode (`inventory.cache_file` or `inventory.csv_files`) with `distribution.auth: ip`, hosts not registered in `clients` can fetch the certificate names whose inventory IP matches the source IP. IPs of additional inventory hosts listed in `distribution.certificate_access_overrides` are also allowed for the corresponding certificate names.
 - Requests without a client ID and requests with an unregistered ID are handled this way. Registered IDs are judged by their client's settings, and IDs with `enabled: false` are rejected.
 - Requests that carry an `Authorization` header are rejected.
 - With `distribution.auth` set to `token` or `mtls`, or without an inventory, unregistered hosts cannot fetch anything. A per-client `auth: ip` applies only to that client.

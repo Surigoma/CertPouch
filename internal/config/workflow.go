@@ -56,7 +56,8 @@ type workflowDocument struct {
 			PrivateKeyFile  string `yaml:"private_key_file"`
 			ClientCA        string `yaml:"client_ca"`
 		} `yaml:"tls"`
-		Clients []clientDocument `yaml:"clients"`
+		Clients                    []clientDocument    `yaml:"clients"`
+		CertificateAccessOverrides map[string][]string `yaml:"certificate_access_overrides"`
 	} `yaml:"distribution"`
 	Admin adminDocument `yaml:"admin"`
 }
@@ -157,6 +158,7 @@ func decodeServer(body []byte) (serverDocument, error) {
 	doc.Server.RevocationFile = distribution.RevocationFile
 	doc.Server.RevocationRefresh = distribution.RevocationRefresh
 	doc.Server.CAEndpoint = distribution.CAEndpoint
+	doc.Server.CertificateAccessOverrides = distribution.CertificateAccessOverrides
 	doc.Clients = distribution.Clients
 	doc.Admin = input.Admin
 	return doc, nil

@@ -68,7 +68,7 @@ client:
 
 ### IP only (inventory mode)
 
-When the whole server uses the IP mode, every host in the inventory can fetch the names that match its own IP, even without an entry in `clients`. Only names whose inventory IP matches the source IP are eligible.
+When the whole server uses the IP mode, every host in the inventory can fetch the names that match its own IP, even without an entry in `clients`. By default, only names whose inventory IP matches the source IP are eligible.
 
 ```yaml
 distribution:
@@ -86,7 +86,8 @@ client:
 - From `web01` in the inventory (`192.0.2.10`), the host can fetch `web01.pvt.example.internal` and the aliases in the same row (for example `web.example.internal`). Other IPs cannot.
 - When you add a host to the inventory, it can fetch from the next inventory reread, without restarting the distribution server. Removing it from the inventory stops retrieval.
 - Requests without an ID and requests with an ID not listed in `clients` follow this rule. Requests that carry a token are rejected.
-- Register in `clients` only the hosts that need retrieval exceptions (`certificate_access_overrides`) or a name restriction. Registered IDs are judged by their own settings.
+- Use `distribution.certificate_access_overrides` to allow retrieval from additional hosts without a client ID. See the [configuration example](dns-inventory.en.md#server-configuration).
+- Register clients in `clients` to configure individual restrictions such as name allowlists. Registered IDs are judged by their own settings.
 
 ```yaml
 distribution:

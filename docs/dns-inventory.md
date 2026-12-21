@@ -46,6 +46,19 @@ distribution:
 - `certificates.targets` で配布名を固定する場合は、例外設定の証明書名を `targets` に、例外ホストを台帳に登録してください。起動時にどちらかの登録が欠けていると、設定エラーになります。
 - 台帳から発行対象を決める場合は、台帳に存在する証明書名と例外ホストの組み合わせだけが有効です。台帳から消えた名前に対応する例外許可は次の読み直しで外れ、ほかの有効な許可は維持されます。
 
+### クライアントIDなしの例外許可
+
+台帳モードで `distribution.auth: ip` を使う場合は、`distribution` 直下に例外を設定できます。
+
+```yaml
+distribution:
+  auth: ip
+  certificate_access_overrides:
+    web.example.internal: ["backup.pvt.example.internal"]
+```
+
+取得側の `client.yaml` は `client.auth: ip` を設定するだけで、`client.id` や `token_file` は省略できます。通常の台帳IP一致に加えて、指定したホストの台帳IPからも対象証明書を取得できます。登録済みのIDを送る場合は `clients` の個別設定が適用されます。台帳モードと既定のIP認証が必須です。
+
 ## 台帳の記入例
 
 `zone: example.internal` の例です。1行目は見出しで、Google Sheetsから取得する範囲は `A2:G4` です。表の空欄は、シートでも空のセルにします。

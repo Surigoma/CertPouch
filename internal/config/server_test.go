@@ -110,6 +110,10 @@ func TestInventoryRefreshIsolatesDeletionsAndKeepsStartupCredentials(t *testing.
 	}
 	write(hash, strings.Repeat("a", 64))
 	write(cache, `{"valueRanges":[{"values":[["","192.0.2","10","web","","","portal"],["","192.0.2","12","backup"]]}]}`)
+	const implicitOverrides = `  certificate_access_overrides:
+    portal.example.internal: [backup.pvt.example.internal]
+    web.pvt.example.internal: [backup.pvt.example.internal]
+`
 	body := fmt.Sprintf(`inventory: {cache_file: %q, fallback_prefix: "192.0.2"}
 dns: {zone: "example.internal"}
 certificates:
@@ -120,7 +124,7 @@ certificates:
   renew_before: "168h"
 distribution:
   auth: ip
-  listen: "127.0.0.1:8443"
+%s  listen: "127.0.0.1:8443"
   tls: {certificate_file: %q, private_key_file: %q}
   clients:
     - id: test
@@ -134,16 +138,24 @@ distribution:
       enabled: true
       inventory_access: ip_and_names
       allowed_certificates: [web.pvt.example.internal, portal.example.internal]
-`, cache, dir, ca, ca, filepath.Join(dir, "issuer.key"), ca, hash, hash)
+`, cache, dir, ca, ca, filepath.Join(dir, "issuer.key"), implicitOverrides, ca, hash, hash)
 	write(path, body)
 	cfg, err := LoadServer(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(cfg.Clients) != 3 || !cfg.Clients[2].Implicit || cfg.Clients[2].ID != "" ||
-		!slices.Equal(cfg.Clients[2].CertificateIPs["portal.example.internal"], []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32")}) ||
+		!slices.Equal(cfg.Clients[2].CertificateIPs["portal.example.internal"], []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("192.0.2.12/32")}) ||
 		!slices.Equal(cfg.Clients[2].CertificateIPs["backup.pvt.example.internal"], []netip.Prefix{netip.MustParsePrefix("192.0.2.12/32")}) {
 		t.Fatalf("auth ip with an inventory did not add the implicit inventory IP client: %+v", cfg.Clients)
+	}
+	if !slices.Equal(cfg.Clients[1].CertificateIPs["portal.example.internal"], []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32")}) {
+		t.Fatal("implicit override leaked into registered client authorization")
+	}
+	write(cache, `{"valueRanges":[{"values":[["","192.0.2","10","web","","","portal"],["","192.0.2","13","backup"]]}]}`)
+	_, updated, err := cfg.ReloadInventoryPublications()
+	if err != nil || !slices.Equal(updated[2].CertificateIPs["portal.example.internal"], []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("192.0.2.13/32")}) {
+		t.Fatalf("implicit override did not follow the updated host IP: %v, %v", updated, err)
 	}
 	write(cache, `{"valueRanges":[{"values":[["","192.0.2","11","web"]]}]}`)
 	write(hash, strings.Repeat("b", 64))
@@ -171,7 +183,13 @@ distribution:
 		t.Fatalf("inventory refresh did not rebuild the implicit inventory IP client: %+v", clients)
 	}
 	// With the default token authentication, unregistered hosts get no access.
-	write(path, strings.Replace(strings.Replace(body, "  auth: ip\n", "", 1),
+	tokenBody := strings.Replace(body, "  auth: ip\n", "", 1)
+	write(path, tokenBody)
+	if _, err := LoadServer(path); err == nil || !strings.Contains(err.Error(), "distribution.certificate_access_overrides requires") {
+		t.Fatalf("accepted an implicit override with token authentication: %v", err)
+	}
+	write(path, strings.Replace(strings.Replace(tokenBody,
+		implicitOverrides, "", 1),
 		"    - id: address-only\n", "    - id: address-only\n      auth: ip\n", 1))
 	tokenDefault, err := LoadServer(path)
 	if err != nil {
@@ -230,6 +248,65 @@ certificates:
 	_, names, err := PublicationLocations(path)
 	if err != nil || !slices.Equal(names, []string{cfg.Profiles[0].Name, cfg.Profiles[1].Name}) {
 		t.Fatalf("status and renewal differ: %v, %v", names, err)
+	}
+}
+
+func TestImplicitCertificateAccessOverrides(t *testing.T) {
+	dir := t.TempDir()
+	ca := writeTestIssuer(t)
+	cache := filepath.Join(dir, "inventory.json")
+	key := filepath.Join(dir, "listener.key")
+	if err := os.WriteFile(cache, []byte(`{"valueRanges":[{"values":[["","192.0.2","10","web","","","portal"],["","192.0.2","12","backup"]]}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(key, []byte("test placeholder"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const name = "portal.example.internal"
+	base := fmt.Sprintf(`certificates:
+  store_dir: %q
+  trust_ca_file: %q
+  issuer: {certificate_file: %q}
+  targets: [{name: %s}]
+distribution:
+  auth: ip
+  listen: "127.0.0.1:8443"
+  tls: {certificate_file: %q, private_key_file: %q}
+  certificate_access_overrides:
+`, dir, ca, ca, name, ca, key)
+	inventory := fmt.Sprintf("inventory: {cache_file: %q, fallback_prefix: '192.0.2'}\ndns: {zone: 'example.internal'}\n", cache)
+	for _, tc := range []struct {
+		label, source, override, wantError string
+	}{
+		{"valid", inventory, name + ": [backup.pvt.example.internal]", ""},
+		{"no inventory", "", name + ": [backup.pvt.example.internal]", "requires distribution.auth ip and inventory"},
+		{"unknown certificate", inventory, "unknown.example.internal: [backup.pvt.example.internal]", "unconfigured certificate"},
+		{"unknown host", inventory, name + ": [unknown.pvt.example.internal]", "certificate access override"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			doc, err := decodeServer([]byte(tc.source + base + "    " + tc.override + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := loadServerDocument(doc)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("expected %q, got %v", tc.wantError, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("192.0.2.12/32")}
+			if len(cfg.Clients) != 1 || !cfg.Clients[0].Implicit || !slices.Equal(cfg.Clients[0].CertificateIPs[name], want) {
+				t.Fatalf("unexpected authorization for unregistered hosts: %+v", cfg.Clients)
+			}
+			clients, err := cfg.ReloadInventoryClients()
+			if err != nil || !slices.Equal(clients[0].CertificateIPs[name], want) {
+				t.Fatalf("fixed-target refresh lost the override: %+v, %v", clients, err)
+			}
+		})
 	}
 }
 

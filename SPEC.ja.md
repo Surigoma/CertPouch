@@ -109,7 +109,7 @@ CLIは `cmd/certpouch` にある。内部パッケージは、YAML設定、HTTPS
 - 転送ヘッダーは無視する。
 - TLSクライアントCAを設定すると、すべての接続に検証済みのクライアント証明書が必要になる。トークン方式ではBearerトークンも確認し、mTLS方式では証明書のフィンガープリントだけで識別する。
 - IP方式は直接の接続元アドレスを信頼する。台帳のIP一致か、正確なIPアドレスと明示した証明書名による静的割り当てが必要である。接続元アドレスを信頼できるネットワークだけで使う。
-- DNS台帳モードで `distribution.auth: ip` の場合、`distribution.clients` に登録していないホストも、台帳上のアドレスが接続元IPと一致する名前を取得できる。クライアントIDのない要求と未登録IDの要求がこの規則に従う。登録済みのIDはそれぞれの設定で判定し、無効化したIDは拒否する。
+- DNS台帳モードで `distribution.auth: ip` の場合、`distribution.clients` に登録していないホストも、台帳上のアドレスが接続元IPと一致する名前を取得できる。`distribution.certificate_access_overrides` で追加の取得元ホストを指定できる。クライアントIDのない要求と未登録IDの要求がこの規則に従う。登録済みのIDはそれぞれの設定で判定し、無効化したIDは拒否する。
 - 実行時の失効リストで、クライアントIDやmTLSのフィンガープリントを拒否できる。
 
 例には文書用のアドレスとドメインを使う。設定、資格情報、署名鍵へのアクセスを制限する。[設定仕様](docs/SPEC/02-configuration.md)、[DNS台帳による認可](docs/dns-inventory.md)、[mTLS](docs/mtls.md)、[失効](docs/client-revocation.md)を参照する。

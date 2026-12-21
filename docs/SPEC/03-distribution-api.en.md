@@ -19,7 +19,7 @@
 - `X-CertPouch-Client-ID` identifies the client. `Authorization: Bearer <token>` is required in the token mode and rejected in the other modes. Credentials are never passed in URLs.
 - Every API except health and, when enabled, CA retrieval (`/api/v1/ca`) requires client authentication and applies the configured retrieval rules. Metadata is not public either.
 - The client ID determines the mode and the enabled state. Token hashes are compared in constant time. In the IP mode, 401 is returned if no certificate is allowed for the source IP.
-- With `distribution.auth: ip` in inventory mode, requests without an ID header and requests with an unregistered ID are authorized only for the certificate names whose inventory IP matches the source IP. Requests with more than one ID header are rejected. The client ID in logs is `ip:<source IP>`. See [retrieval by unregistered hosts](02-configuration.en.md#distribution-authentication).
+- With `distribution.auth: ip` in inventory mode, requests without an ID header and requests with an unregistered ID are authorized when their source IP matches the inventory IP of the certificate name or an exception host specified in `distribution.certificate_access_overrides`. Requests with more than one ID header are rejected. The client ID in logs is `ip:<source IP>`. See [retrieval by unregistered hosts](02-configuration.en.md#distribution-authentication).
 - Redirects are not followed and count as failures. Credentials are never forwarded to another origin.
 
 **Source IP and authorization**

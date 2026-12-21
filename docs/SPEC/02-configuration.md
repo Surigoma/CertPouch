@@ -107,6 +107,7 @@ serialは通常、設定に書かない。
 | `refresh_interval` | 公開ストアと台帳を読み直す間隔。1秒以上、既定5秒 |
 | `revocation_file`、`revocation_refresh` | 任意。失効させるクライアントIDとmTLS証明書のフィンガープリントを記録したYAMLと、その読み直し間隔（1秒以上、既定5秒） |
 | `ca_endpoint` | 任意。省略時false。trueで `certificates.trust_ca_file` の公開証明書を `/api/v1/ca` から返す。[CA取得](03-distribution-api.md#ca取得と初期設定) |
+| `certificate_access_overrides` | 任意。台帳モードの `auth: ip` でのみ指定できる。IDなし・未登録IDの要求に対し、証明書名ごとに取得を追加で許可する台帳ホスト名の配列 |
 | `clients[].id` | 空・重複を禁止 |
 | `clients[].auth` | クライアント単位の上書き。省略時は `distribution.auth` を使う |
 | `clients[].enabled` | 省略時false。無効なクライアントの要求を拒否 |
@@ -130,7 +131,7 @@ serialは通常、設定に書かない。
 台帳を使う場合の認可:
 
 - 証明書の論理名と同名の台帳レコードを、基本の取得元とする。
-- 例外ホストを証明書・クライアント単位で追加できる。
+- 例外ホストを証明書・クライアント単位で追加できる。未登録ホスト向けの例外は `distribution` 直下に指定する。
 - `auth: ip` では `inventory_access: ip` または `ip_and_names` が必要である。
 - `certificates.targets` で発行・配布する名前を固定する構成では、例外設定の証明書名は `targets` に、例外ホストは台帳に存在する必要がある。
 - 台帳から発行対象を決める構成では、台帳に存在する証明書名と例外ホストの組み合わせだけを有効にする。台帳から消えた証明書名や例外ホストへの例外許可は次の読み直しで外し、ほかの有効な許可を維持する。
@@ -178,7 +179,7 @@ IP方式では、同じ接続元IPを共有する端末を区別できない。I
 
 **未登録ホストの取得**
 
-- 台帳モード（`inventory.cache_file` または `inventory.csv_files`）で `distribution.auth: ip` の場合、`clients` に登録していないホストも、台帳IPが接続元IPと一致する証明書名を取得できる。範囲は `inventory_access: ip` と同じで、`certificate_access_overrides` は適用しない。
+- 台帳モード（`inventory.cache_file` または `inventory.csv_files`）で `distribution.auth: ip` の場合、`clients` に登録していないホストも、台帳IPが接続元IPと一致する証明書名を取得できる。`distribution.certificate_access_overrides` に指定された台帳ホストのIPも、対象証明書名の取得元として許可する。
 - クライアントIDを送らない要求と、未登録のIDを送る要求がこの扱いになる。登録済みのIDは、そのクライアントの設定で判定し、`enabled: false` のIDは拒否する。
 - `Authorization` ヘッダーを含む要求は拒否する。
 - `distribution.auth` が `token` または `mtls` の場合と、台帳を使わない構成では、未登録ホストの取得を許さない。クライアント単位の `auth: ip` も、このクライアントにだけ適用する。
